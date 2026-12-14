@@ -35,6 +35,7 @@
   ];
 
   const POR_ID = new Map(PRODUCTOS.map((p) => [p.id, p]));
+  const CAT_NOMBRE = new Map(CATEGORIAS.map((c) => [c.id, c.nombre]));
   const TIPO = { mesa: 'Mesa', llevar: 'Para llevar', domicilio: 'Domicilio' };
   const PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', qr: 'QR' };
 
@@ -196,6 +197,29 @@
 
   /* ---------- recibo ---------- */
 
+  const CODE39 = {
+    '0': '000110100', '1': '100100001', '2': '001100001', '3': '101100000',
+    '4': '000110001', '5': '100110000', '6': '001110000', '7': '000100101',
+    '8': '100100100', '9': '001100100', 'A': '100001001', 'B': '001001001',
+    'S': '001000110', '-': '010000101', '*': '010010100'
+  };
+
+  function codigoBarras(texto) {
+    const cadena = '*' + texto.toUpperCase() + '*';
+    let x = 0;
+    const barras = [];
+    [...cadena].forEach((ch, i) => {
+      const patron = CODE39[ch] || CODE39['-'];
+      for (let j = 0; j < 9; j++) {
+        const ancho = patron[j] === '1' ? 3 : 1;
+        if (j % 2 === 0) barras.push(`M${x} 0h${ancho}v30h-${ancho}z`);
+        x += ancho;
+      }
+      if (i < cadena.length - 1) x += 1;
+    });
+    return `<svg viewBox="0 0 ${x} 30" preserveAspectRatio="none" aria-hidden="true"><path d="${barras.join('')}"/></svg>`;
+  }
+
   function reciboHTML(v) {
     const lineas = v.items.map((l) =>
       `<li><span>${l.qty} × ${esc(l.nombre)}</span><span>${bs(l.precio * l.qty)}</span></li>`).join('');
@@ -224,6 +248,10 @@
         </div>
         ${v.pago === 'efectivo' ? `<div class="recibo-cambio"><span>Cambio</span><span>${bs(v.cambio)}</span></div>` : ''}
         <footer class="recibo-pie">¡Gracias por tu visita!</footer>
+        <div class="recibo-codigo" aria-hidden="true">
+          <div class="recibo-barra">${codigoBarras('SB-' + v.folio)}</div>
+          <span>SB-${v.folio} · CAJA 1</span>
+        </div>
       </article>`;
   }
 
@@ -283,8 +311,12 @@
         contProductos.innerHTML = `<p class="vacio-grid">No hay productos para “${esc(busqueda)}”.</p>`;
         return;
       }
+      const enCarrito = new Map(carrito.map((l) => [l.id, l.qty]));
+      const mostrarCategoria = !texto && categoria === 'todo';
       contProductos.innerHTML = lista.map((p) => `
         <button type="button" class="producto" data-add="${p.id}">
+          ${enCarrito.get(p.id) ? `<span class="producto-qty" aria-hidden="true">×${enCarrito.get(p.id)}</span>` : ''}
+          ${mostrarCategoria ? `<span class="producto-cat">${CAT_NOMBRE.get(p.cat)}</span>` : ''}
           <span class="producto-nombre">${p.nombre}</span>
           <span class="producto-desc">${p.desc}</span>
           <span class="producto-pie">
@@ -292,6 +324,26 @@
             <span class="mas" aria-hidden="true">+</span>
           </span>
         </button>`).join('');
+    }
+
+    function actualizarCantidades() {
+      if (!contProductos) return;
+      const cantidades = new Map(carrito.map((l) => [l.id, l.qty]));
+      contProductos.querySelectorAll('[data-add]').forEach((btn) => {
+        const qty = cantidades.get(btn.dataset.add) || 0;
+        let badge = btn.querySelector('.producto-qty');
+        if (!qty) {
+          if (badge) badge.remove();
+          return;
+        }
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'producto-qty';
+          badge.setAttribute('aria-hidden', 'true');
+          btn.appendChild(badge);
+        }
+        badge.textContent = '×' + qty;
+      });
     }
 
     function renderCarrito() {
@@ -323,9 +375,12 @@
       const asa = $('#asa-resumen');
       if (asa) asa.textContent = vacio ? 'Orden vacía' : cantidad + ' art. · ' + bs(total);
       $('#cobrar').disabled = vacio;
-      $('#cobrar').textContent = vacio ? 'COBRAR' : 'COBRAR ' + bs(total);
+      $('#cobrar').innerHTML = vacio ? 'COBRAR' : 'COBRAR <span class="importe">' + bs(total) + '</span>';
       $('#pago-total').textContent = bs(total);
+      const pagoArticulos = $('#pago-articulos');
+      if (pagoArticulos) pagoArticulos.textContent = cantidad;
       renderVaciado(vacio);
+      actualizarCantidades();
       guardarBorrador();
     }
 
@@ -378,6 +433,7 @@
       const cambio = n - total;
       const salida = $('#cambio');
       salida.classList.toggle('falta', metodo === 'efectivo' && n > 0 && cambio < 0);
+      salida.classList.toggle('ok', metodo === 'efectivo' && n > 0 && cambio >= 0);
       salida.textContent = metodo !== 'efectivo'
         ? 'Cobro exacto, sin cambio.'
         : n === 0
@@ -391,7 +447,7 @@
         `<button type="button" class="rapido" data-rapido="${x}">${i === 0 ? 'Exacto' : ''} ${bs(x)}</button>`
       ).join('');
       const btn = $('#confirmar');
-      btn.textContent = 'COBRAR ' + bs(total);
+      btn.innerHTML = 'COBRAR <span class="importe">' + bs(total) + '</span>';
       btn.disabled = carrito.length === 0 || (metodo === 'efectivo' && n < total);
       $('#aviso-pago').textContent = aviso;
       $('#aviso-pago').hidden = !aviso;
@@ -470,6 +526,8 @@
     renderTipo();
     const folioEl = $('#folio-nuevo');
     if (folioEl) folioEl.textContent = '#' + estado.siguienteFolio;
+    const folioPago = $('#pago-folio');
+    if (folioPago) folioPago.textContent = '#' + estado.siguienteFolio;
 
     const buscar = $('#buscar');
     if (buscar) {
@@ -627,6 +685,10 @@
     if (!venta) {
       cont.innerHTML = `
         <div class="vacio-pagina">
+          <svg class="vacio-marca" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8h28v46l-4.7-3-4.6 3-4.7-3-4.7 3-4.6-3L18 54V8Z"/>
+            <path d="M25 20h14M25 27h14M25 34h9"/>
+          </svg>
           <h2>Todavía no hay tickets</h2>
           <p>Cuando cobres una orden, el ticket aparece aquí listo para imprimir.</p>
           <a class="btn" href="index.html">Ir a vender</a>
@@ -653,6 +715,7 @@
       document.getElementById('kpi-total').textContent = bs(r.total);
       document.getElementById('kpi-promedio').textContent = bs(r.promedio);
       document.getElementById('kpi-articulos').textContent = r.articulos;
+      document.getElementById('tabla-total').textContent = bs(r.total);
 
       botones.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === filtro)));
 
@@ -674,7 +737,7 @@
           <td class="mono">${hora.format(d)}<span class="celda-fecha">${fechaCorta.format(d).replace('.', '')}</span></td>
           <td>${ubic}</td>
           <td class="celda-items"><span>${esc(resumenItems)}</span><em>${items} art.</em></td>
-          <td>${PAGO[v.pago]}</td>
+          <td><span class="pago-punto mix-${v.pago}"></span>${PAGO[v.pago]}</td>
           <td class="mono num">${bs(v.total)}</td>
           <td><a class="ver" href="ticket.html?folio=${v.folio}">Ver</a></td>
         </tr>`;
@@ -739,12 +802,12 @@
     }
     const maxDia = Math.max(...dias.map((x) => x.total), 1);
     const grafico = document.getElementById('grafico-dias');
-    grafico.innerHTML = dias.map((x) => {
+    grafico.innerHTML = dias.map((x, i) => {
       const alto = x.total ? Math.max(6, Math.round((x.total / maxDia) * 100)) : 0;
       const etiqueta = diaCorto.format(x.d).replace('.', '') + ' ' + x.d.getDate();
-      return `<div class="barra-col" title="${etiqueta}: ${bs(x.total)}">
-        <span class="barra-valor">${x.total ? bs(x.total) : ''}</span>
-        <span class="barra" style="--alto:${alto}%" data-vacio="${x.total ? '0' : '1'}"></span>
+      return `<div class="barra-col" title="${etiqueta}: ${bs(x.total)}" data-hoy="${i === dias.length - 1 ? '1' : '0'}">
+        <span class="barra-valor">${x.total ? x.total.toLocaleString('es-BO') : ''}</span>
+        <span class="barra-pista"><span class="barra" style="--alto:${alto}%" data-vacio="${x.total ? '0' : '1'}"></span></span>
         <span class="barra-dia">${etiqueta}</span>
       </div>`;
     }).join('');
@@ -757,7 +820,7 @@
         <span class="top-puesto">${i + 1}</span>
         <div class="top-info">
           <div class="top-nombre"><span>${esc(nombre)}</span><b>${qty} uds</b></div>
-          <span class="top-barra" style="--ancho:${Math.round((qty / maxQty) * 100)}%"></span>
+          <span class="top-pista"><span class="top-barra" style="--ancho:${Math.round((qty / maxQty) * 100)}%"></span></span>
         </div>
       </li>`).join('') : '<li class="vacio-lista">Sin ventas en los últimos 7 días.</li>';
 
@@ -781,7 +844,7 @@
     document.getElementById('tipos-orden').innerHTML = porTipo.map((x) => `
       <li class="tipo-item">
         <div class="tipo-fila"><span>${TIPO[x.t]}</span><b>${x.n}</b></div>
-        <span class="tipo-barra" style="--ancho:${Math.round((x.total / maxTipo) * 100)}%"></span>
+        <span class="tipo-pista"><span class="tipo-barra" style="--ancho:${Math.round((x.total / maxTipo) * 100)}%"></span></span>
         <em>${bs(x.total)}</em>
       </li>`).join('');
 
