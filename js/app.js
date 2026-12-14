@@ -1,0 +1,813 @@
+/* StopBurger — datos, carrito y render. Sin dependencias. */
+(() => {
+  'use strict';
+
+  const CLAVE = 'stopburger_v1';
+  const BORRADOR = 'stopburger_borrador_v1';
+  const MINUTO = 60000;
+
+  const CATEGORIAS = [
+    { id: 'todo', nombre: 'Todo' },
+    { id: 'combos', nombre: 'Combos' },
+    { id: 'hamburguesas', nombre: 'Hamburguesas' },
+    { id: 'acompanamientos', nombre: 'Acompañamientos' },
+    { id: 'bebidas', nombre: 'Bebidas' },
+    { id: 'postres', nombre: 'Postres' }
+  ];
+
+  const PRODUCTOS = [
+    { id: 'combo-stop', nombre: 'Combo Stop', cat: 'combos', precio: 45, desc: 'Clásica + papas + refresco' },
+    { id: 'combo-doble', nombre: 'Combo Doble', cat: 'combos', precio: 55, desc: 'Doble carne + papas + refresco' },
+    { id: 'combo-pollo', nombre: 'Combo Pollo', cat: 'combos', precio: 42, desc: 'Pollo crispy + papas + refresco' },
+    { id: 'clasica', nombre: 'Clásica', cat: 'hamburguesas', precio: 25, desc: 'Carne, queso, lechuga, tomate' },
+    { id: 'doble-queso', nombre: 'Doble Queso', cat: 'hamburguesas', precio: 32, desc: 'Dos carnes, doble cheddar' },
+    { id: 'bacon-bbq', nombre: 'Bacon BBQ', cat: 'hamburguesas', precio: 35, desc: 'Bacon, salsa BBQ, cebolla' },
+    { id: 'veggie', nombre: 'Veggie', cat: 'hamburguesas', precio: 28, desc: 'Medallón de garbanzo' },
+    { id: 'papas-fritas', nombre: 'Papas Fritas', cat: 'acompanamientos', precio: 12, desc: 'Porción regular' },
+    { id: 'papas-queso', nombre: 'Papas con Queso', cat: 'acompanamientos', precio: 18, desc: 'Cheddar fundido' },
+    { id: 'aros-cebolla', nombre: 'Aros de Cebolla', cat: 'acompanamientos', precio: 15, desc: '8 unidades' },
+    { id: 'nuggets', nombre: 'Nuggets x6', cat: 'acompanamientos', precio: 20, desc: 'Con salsa a elección' },
+    { id: 'refresco', nombre: 'Refresco 500 ml', cat: 'bebidas', precio: 10, desc: 'Cola, naranja o lima' },
+    { id: 'agua', nombre: 'Agua', cat: 'bebidas', precio: 6, desc: 'Botella 600 ml' },
+    { id: 'limonada', nombre: 'Limonada', cat: 'bebidas', precio: 12, desc: 'Vaso 400 ml' },
+    { id: 'sundae', nombre: 'Sundae', cat: 'postres', precio: 12, desc: 'Chocolate o fresa' },
+    { id: 'brownie', nombre: 'Brownie', cat: 'postres', precio: 15, desc: 'Con nuez' }
+  ];
+
+  const POR_ID = new Map(PRODUCTOS.map((p) => [p.id, p]));
+  const TIPO = { mesa: 'Mesa', llevar: 'Para llevar', domicilio: 'Domicilio' };
+  const PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', qr: 'QR' };
+
+  const num = new Intl.NumberFormat('es-BO', { maximumFractionDigits: 0 });
+  const hora = new Intl.DateTimeFormat('es-BO', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const fechaCorta = new Intl.DateTimeFormat('es-BO', { day: '2-digit', month: 'short' });
+  const diaCorto = new Intl.DateTimeFormat('es-BO', { weekday: 'short' });
+
+  const bs = (n) => 'Bs ' + num.format(Math.round(n || 0));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------- almacenamiento ---------- */
+
+  function leer(clave, alterno) {
+    try {
+      const crudo = localStorage.getItem(clave);
+      return crudo ? JSON.parse(crudo) : alterno;
+    } catch (e) {
+      return alterno;
+    }
+  }
+
+  function escribir(clave, valor) {
+    try { localStorage.setItem(clave, JSON.stringify(valor)); } catch (e) { /* sin almacenamiento */ }
+  }
+
+  function cargarEstado() {
+    const guardado = leer(CLAVE, null);
+    if (!guardado || !Array.isArray(guardado.ventas)) {
+      const inicial = sembrar();
+      escribir(CLAVE, inicial);
+      return inicial;
+    }
+    return guardado;
+  }
+
+  function guardarEstado(estado) {
+    escribir(CLAVE, estado);
+  }
+
+  /* ---------- fechas ---------- */
+
+  function claveDia(valor) {
+    const d = new Date(valor);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function esHoy(valor) {
+    return claveDia(valor) === claveDia(new Date());
+  }
+
+  function inicioVentana7() {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - 6);
+    return d;
+  }
+
+  const enVentana7 = (valor) => new Date(valor) >= inicioVentana7();
+
+  /* ---------- siembra demo ---------- */
+
+  function sembrar() {
+    const plantillas = [
+      { items: [['combo-stop', 1], ['refresco', 1]], tipo: 'llevar', pago: 'efectivo', recibido: 60 },
+      { items: [['clasica', 2], ['papas-fritas', 1], ['limonada', 2]], tipo: 'mesa', mesa: 2, pago: 'efectivo', recibido: 100 },
+      { items: [['combo-doble', 1], ['sundae', 1]], tipo: 'llevar', pago: 'tarjeta' },
+      { items: [['bacon-bbq', 1], ['papas-queso', 1], ['agua', 1]], tipo: 'llevar', pago: 'qr' },
+      { items: [['combo-pollo', 1], ['brownie', 1]], tipo: 'domicilio', pago: 'efectivo', recibido: 100 },
+      { items: [['doble-queso', 2], ['aros-cebolla', 1], ['refresco', 2]], tipo: 'mesa', mesa: 5, pago: 'efectivo', recibido: 100 },
+      { items: [['veggie', 1], ['papas-fritas', 1], ['limonada', 1]], tipo: 'llevar', pago: 'tarjeta' },
+      { items: [['nuggets', 2], ['refresco', 2]], tipo: 'llevar', pago: 'efectivo', recibido: 100 },
+      { items: [['combo-stop', 2]], tipo: 'mesa', mesa: 7, pago: 'efectivo', recibido: 100 },
+      { items: [['clasica', 1], ['brownie', 1]], tipo: 'llevar', pago: 'qr' },
+      { items: [['combo-doble', 1], ['papas-queso', 1], ['limonada', 1]], tipo: 'mesa', mesa: 3, pago: 'efectivo', recibido: 100 },
+      { items: [['bacon-bbq', 1], ['aros-cebolla', 1], ['agua', 1]], tipo: 'llevar', pago: 'efectivo', recibido: 60 },
+      { items: [['combo-pollo', 1], ['refresco', 1]], tipo: 'llevar', pago: 'tarjeta' },
+      { items: [['doble-queso', 1], ['papas-fritas', 1], ['limonada', 1]], tipo: 'domicilio', pago: 'efectivo', recibido: 60 }
+    ];
+    const dias = [6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0];
+    const horas = [[12, 5], [18, 40], [13, 10], [19, 15], [12, 30], [20, 5], [13, 45], [18, 20], [14, 5], [19, 40], [12, 15], [20, 30], [13, 25], [18, 50]];
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+
+    const ventas = [];
+    let folio = 1001;
+
+    plantillas.forEach((p, i) => {
+      const f = new Date(base);
+      f.setDate(f.getDate() - dias[i]);
+      if (dias[i] === 0) {
+        f.setTime(Date.now() - (i === plantillas.length - 1 ? 25 : 90) * MINUTO);
+      } else {
+        f.setHours(horas[i][0], horas[i][1], 0, 0);
+      }
+      const items = p.items.map(([id, qty]) => {
+        const prod = POR_ID.get(id);
+        return { id, nombre: prod.nombre, precio: prod.precio, qty };
+      });
+      const total = items.reduce((s, l) => s + l.precio * l.qty, 0);
+      const recibido = p.pago === 'efectivo' ? Math.max(p.recibido || total, total) : total;
+      ventas.push({
+        folio: folio++,
+        fecha: f.toISOString(),
+        tipo: p.tipo,
+        mesa: p.mesa || null,
+        direccion: p.tipo === 'domicilio' ? 'Av. Principal 123, Zona Central' : '',
+        items,
+        total,
+        pago: p.pago,
+        recibido,
+        cambio: p.pago === 'efectivo' ? recibido - total : 0
+      });
+    });
+
+    return { siguienteFolio: folio, ventas };
+  }
+
+  /* ---------- ventas ---------- */
+
+  function registrarVenta(estado, datos) {
+    const folio = estado.siguienteFolio++;
+    const venta = {
+      folio,
+      fecha: new Date().toISOString(),
+      tipo: datos.tipo,
+      mesa: datos.tipo === 'mesa' ? datos.mesa : null,
+      direccion: datos.tipo === 'domicilio' ? datos.direccion.trim() : '',
+      items: datos.items.map((l) => {
+        const p = POR_ID.get(l.id);
+        return { id: l.id, nombre: p.nombre, precio: p.precio, qty: l.qty };
+      }),
+      total: datos.total,
+      pago: datos.pago,
+      recibido: datos.recibido,
+      cambio: datos.cambio
+    };
+    estado.ventas.push(venta);
+    guardarEstado(estado);
+    return venta;
+  }
+
+  function filtrar(ventas, filtro) {
+    if (filtro === 'hoy') return ventas.filter((v) => esHoy(v.fecha));
+    if (filtro === '7d') return ventas.filter((v) => enVentana7(v.fecha));
+    return ventas.slice();
+  }
+
+  function resumen(ventas) {
+    const total = ventas.reduce((s, v) => s + v.total, 0);
+    return {
+      tickets: ventas.length,
+      total,
+      promedio: ventas.length ? total / ventas.length : 0,
+      articulos: ventas.reduce((s, v) => s + v.items.reduce((a, l) => a + l.qty, 0), 0)
+    };
+  }
+
+  /* ---------- recibo ---------- */
+
+  function reciboHTML(v) {
+    const lineas = v.items.map((l) =>
+      `<li><span>${l.qty} × ${esc(l.nombre)}</span><span>${bs(l.precio * l.qty)}</span></li>`).join('');
+    const ubicacion = v.tipo === 'mesa'
+      ? 'Mesa ' + v.mesa
+      : v.tipo === 'domicilio'
+        ? 'Domicilio · ' + esc(v.direccion)
+        : 'Para llevar';
+    const d = new Date(v.fecha);
+    const fecha = d.toLocaleDateString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return `
+      <article class="recibo" aria-label="Ticket ${v.folio}">
+        <header class="recibo-cab">
+          <div class="logo logo-mini" aria-hidden="true">SB</div>
+          <h1>STOPBURGER</h1>
+          <p class="recibo-sucursal">Sucursal Centro</p>
+          <p class="recibo-folio">TICKET #${v.folio}</p>
+          <p class="recibo-meta">${fecha} · ${hora.format(d)}</p>
+        </header>
+        <p class="recibo-ubicacion">${ubicacion}</p>
+        <ul class="recibo-lineas">${lineas}</ul>
+        <div class="recibo-total"><span>TOTAL</span><strong>${bs(v.total)}</strong></div>
+        <div class="recibo-pago">
+          <span>${PAGO[v.pago]}</span>
+          ${v.pago === 'efectivo' ? `<span>Recibido ${bs(v.recibido)}</span>` : ''}
+        </div>
+        ${v.pago === 'efectivo' ? `<div class="recibo-cambio"><span>Cambio</span><span>${bs(v.cambio)}</span></div>` : ''}
+        <footer class="recibo-pie">¡Gracias por tu visita!</footer>
+      </article>`;
+  }
+
+  /* ---------- POS ---------- */
+
+  function iniciarPOS() {
+    const estado = cargarEstado();
+    const $ = (s) => document.querySelector(s);
+    const contCategorias = $('#categorias');
+    const contProductos = $('#productos');
+    const contCarrito = $('#carrito');
+    const contVacio = $('#carrito-vacio');
+    const contTipoCampo = $('#tipo-campo');
+    const vistaOrden = $('#vista-orden');
+    const vistaPago = $('#vista-pago');
+    const rail = $('#rail');
+
+    let carrito = (leer(BORRADOR, []) || []).filter((l) => POR_ID.has(l.id) && l.qty > 0);
+    let categoria = 'todo';
+    let busqueda = '';
+    let tipo = 'llevar';
+    let mesa = 1;
+    let direccion = '';
+    let cobrando = false;
+    let metodo = 'efectivo';
+    let recibido = '';
+    let aviso = '';
+    let vaciarArmado = 0;
+
+    function totalCarrito() {
+      return carrito.reduce((s, l) => s + POR_ID.get(l.id).precio * l.qty, 0);
+    }
+
+    function cantidadCarrito() {
+      return carrito.reduce((s, l) => s + l.qty, 0);
+    }
+
+    function guardarBorrador() {
+      escribir(BORRADOR, carrito);
+    }
+
+    function renderCategorias() {
+      if (!contCategorias) return;
+      contCategorias.innerHTML = CATEGORIAS.map((c) =>
+        `<button type="button" class="chip" data-cat="${c.id}" aria-pressed="${c.id === categoria}">${c.nombre}</button>`
+      ).join('');
+    }
+
+    function renderProductos() {
+      const texto = busqueda.trim().toLowerCase();
+      const lista = texto
+        ? PRODUCTOS.filter((p) => (p.nombre + ' ' + p.desc).toLowerCase().includes(texto))
+        : categoria === 'todo'
+          ? PRODUCTOS
+          : PRODUCTOS.filter((p) => p.cat === categoria);
+      if (!lista.length) {
+        contProductos.innerHTML = `<p class="vacio-grid">No hay productos para “${esc(busqueda)}”.</p>`;
+        return;
+      }
+      contProductos.innerHTML = lista.map((p) => `
+        <button type="button" class="producto" data-add="${p.id}">
+          <span class="producto-nombre">${p.nombre}</span>
+          <span class="producto-desc">${p.desc}</span>
+          <span class="producto-pie">
+            <span class="precio">${bs(p.precio)}</span>
+            <span class="mas" aria-hidden="true">+</span>
+          </span>
+        </button>`).join('');
+    }
+
+    function renderCarrito() {
+      const vacio = carrito.length === 0;
+      contCarrito.hidden = vacio;
+      contVacio.hidden = !vacio;
+      contCarrito.innerHTML = carrito.map((l) => {
+        const p = POR_ID.get(l.id);
+        return `
+          <div class="linea">
+            <div class="linea-info">
+              <strong>${p.nombre}</strong>
+              <span>${bs(p.precio)} c/u</span>
+            </div>
+            <div class="paso" role="group" aria-label="Cantidad de ${p.nombre}">
+              <button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${p.nombre}">−</button>
+              <span>${l.qty}</span>
+              <button type="button" data-mas="${p.id}" aria-label="Agregar uno de ${p.nombre}">+</button>
+            </div>
+            <span class="linea-total">${bs(p.precio * l.qty)}</span>
+          </div>`;
+      }).join('');
+      const total = totalCarrito();
+      const cantidad = cantidadCarrito();
+      $('#total').textContent = bs(total);
+      $('#cantidad').textContent = cantidad;
+      const cantidad2 = $('#cantidad-2');
+      if (cantidad2) cantidad2.textContent = cantidad;
+      const asa = $('#asa-resumen');
+      if (asa) asa.textContent = vacio ? 'Orden vacía' : cantidad + ' art. · ' + bs(total);
+      $('#cobrar').disabled = vacio;
+      $('#cobrar').textContent = vacio ? 'COBRAR' : 'COBRAR ' + bs(total);
+      $('#pago-total').textContent = bs(total);
+      renderVaciado(vacio);
+      guardarBorrador();
+    }
+
+    function renderVaciado(vacio) {
+      const btn = $('#vaciar');
+      if (!btn) return;
+      btn.hidden = vacio;
+      if (Date.now() - vaciarArmado > 4000) {
+        btn.textContent = 'Vaciar';
+        btn.dataset.armado = '0';
+      }
+    }
+
+    function renderTipo() {
+      document.querySelectorAll('[data-tipo]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
+      });
+      const resumenTipo = document.querySelector('#tipo-resumen');
+      if (resumenTipo) resumenTipo.textContent = tipo === 'mesa' ? 'Mesa ' + mesa : TIPO[tipo];
+      if (tipo === 'mesa') {
+        contTipoCampo.innerHTML = `
+          <div class="mesa-paso">
+            <span>Mesa</span>
+            <button type="button" data-mesa="-1" aria-label="Mesa anterior">−</button>
+            <strong>${mesa}</strong>
+            <button type="button" data-mesa="1" aria-label="Mesa siguiente">+</button>
+          </div>`;
+      } else if (tipo === 'domicilio') {
+        contTipoCampo.innerHTML = `
+          <label class="campo-dir">
+            <span>Dirección de entrega</span>
+            <input id="direccion" type="text" value="${esc(direccion)}" placeholder="Calle, número, zona" autocomplete="off">
+          </label>`;
+      } else {
+        contTipoCampo.innerHTML = `<p class="nota-tipo">Se entrega en mostrador.</p>`;
+      }
+    }
+
+    function renderPago() {
+      vistaOrden.hidden = cobrando;
+      vistaPago.hidden = !cobrando;
+      rail.dataset.cobrando = String(cobrando);
+      $('#vista-pago').querySelectorAll('[data-metodo]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.metodo === metodo));
+      });
+      $('#caja-efectivo').hidden = metodo !== 'efectivo';
+      const n = Number(recibido || 0);
+      $('#recibido-texto').textContent = bs(n);
+      const total = totalCarrito();
+      const cambio = n - total;
+      const salida = $('#cambio');
+      salida.classList.toggle('falta', metodo === 'efectivo' && n > 0 && cambio < 0);
+      salida.textContent = metodo !== 'efectivo'
+        ? 'Cobro exacto, sin cambio.'
+        : n === 0
+          ? 'Ingresa el efectivo recibido.'
+          : cambio < 0
+            ? 'Faltan ' + bs(-cambio)
+            : 'Cambio ' + bs(cambio);
+      const sugerencias = [...new Set([total, Math.ceil(total / 10) * 10, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100])]
+        .filter((x) => x >= total).slice(0, 4);
+      $('#rapidos').innerHTML = sugerencias.map((x, i) =>
+        `<button type="button" class="rapido" data-rapido="${x}">${i === 0 ? 'Exacto' : ''} ${bs(x)}</button>`
+      ).join('');
+      const btn = $('#confirmar');
+      btn.textContent = 'COBRAR ' + bs(total);
+      btn.disabled = carrito.length === 0 || (metodo === 'efectivo' && n < total);
+      $('#aviso-pago').textContent = aviso;
+      $('#aviso-pago').hidden = !aviso;
+    }
+
+    function renderTodo() {
+      renderCarrito();
+      renderTipo();
+      if (cobrando) renderPago();
+    }
+
+    function abrirPago() {
+      if (!carrito.length) return;
+      cobrando = true;
+      metodo = 'efectivo';
+      recibido = '';
+      aviso = '';
+      renderPago();
+    }
+
+    function cerrarPago() {
+      cobrando = false;
+      aviso = '';
+      renderPago();
+    }
+
+    function confirmarVenta() {
+      const total = totalCarrito();
+      const n = Number(recibido || 0);
+      if (!carrito.length) return;
+      if (metodo === 'efectivo' && n < total) {
+        aviso = 'El efectivo recibido no alcanza el total.';
+        renderPago();
+        return;
+      }
+      if (tipo === 'domicilio' && !direccion.trim()) {
+        cerrarPago();
+        aviso = 'Agrega la dirección de entrega antes de cobrar.';
+        document.querySelector('#direccion')?.focus();
+        return;
+      }
+      const venta = registrarVenta(estado, {
+        tipo,
+        mesa,
+        direccion,
+        items: carrito,
+        total,
+        pago: metodo,
+        recibido: metodo === 'efectivo' ? n : total,
+        cambio: metodo === 'efectivo' ? n - total : 0
+      });
+      carrito = [];
+      guardarBorrador();
+      const sello = $('#sello');
+      sello.hidden = false;
+      requestAnimationFrame(() => sello.classList.add('activo'));
+      window.setTimeout(() => {
+        location.href = 'ticket.html?folio=' + venta.folio;
+      }, 700);
+    }
+
+    function teclear(valor) {
+      if (valor === 'C') { recibido = ''; renderPago(); return; }
+      if (valor === '00') { recibido = recibido === '' ? '' : recibido + '00'; renderPago(); return; }
+      if (valor === 'borrar') { recibido = recibido.slice(0, -1); renderPago(); return; }
+      if (recibido.length >= 7) return;
+      recibido = (recibido + valor).replace(/^0+(?=\d)/, '');
+      renderPago();
+    }
+
+    /* eventos */
+
+    renderCategorias();
+    renderProductos();
+    renderCarrito();
+    renderTipo();
+    const folioEl = $('#folio-nuevo');
+    if (folioEl) folioEl.textContent = '#' + estado.siguienteFolio;
+
+    const buscar = $('#buscar');
+    if (buscar) {
+      buscar.addEventListener('input', () => {
+        busqueda = buscar.value;
+        renderProductos();
+      });
+    }
+
+    document.addEventListener('click', (ev) => {
+      const el = ev.target.closest('[data-cat],[data-add],[data-mas],[data-menos],[data-tipo],[data-mesa],[data-metodo],[data-rapido],[data-tecla],[data-vaciar],[data-cancelar],[data-confirmar],[data-cerrar-pago]');
+      if (!el) return;
+
+      if (el.dataset.cat) {
+        categoria = el.dataset.cat;
+        busqueda = '';
+        if (buscar) buscar.value = '';
+        renderCategorias();
+        renderProductos();
+        return;
+      }
+
+      if (el.dataset.add) {
+        const id = el.dataset.add;
+        const linea = carrito.find((l) => l.id === id);
+        if (linea) linea.qty = Math.min(linea.qty + 1, 30);
+        else carrito.push({ id, qty: 1 });
+        renderCarrito();
+        return;
+      }
+
+      if (el.dataset.mas || el.dataset.menos) {
+        const id = el.dataset.mas || el.dataset.menos;
+        const i = carrito.findIndex((l) => l.id === id);
+        if (i < 0) return;
+        if (el.dataset.mas) carrito[i].qty = Math.min(carrito[i].qty + 1, 30);
+        else carrito[i].qty -= 1;
+        if (carrito[i].qty <= 0) carrito.splice(i, 1);
+        renderCarrito();
+        return;
+      }
+
+      if (el.dataset.tipo) {
+        tipo = el.dataset.tipo;
+        aviso = '';
+        renderTipo();
+        return;
+      }
+
+      if (el.dataset.mesa) {
+        mesa = Math.min(20, Math.max(1, mesa + Number(el.dataset.mesa)));
+        renderTipo();
+        return;
+      }
+
+      if (el.dataset.metodo) {
+        metodo = el.dataset.metodo;
+        aviso = '';
+        renderPago();
+        return;
+      }
+
+      if (el.dataset.rapido) {
+        recibido = String(el.dataset.rapido);
+        aviso = '';
+        renderPago();
+        return;
+      }
+
+      if (el.dataset.tecla) {
+        teclear(el.dataset.tecla);
+        return;
+      }
+
+      if (el.dataset.vaciar !== undefined) {
+        if (el.dataset.armado === '1' || Date.now() - vaciarArmado < 4000) {
+          carrito = [];
+          vaciarArmado = 0;
+          renderCarrito();
+        } else {
+          vaciarArmado = Date.now();
+          el.dataset.armado = '1';
+          el.textContent = '¿Vaciar?';
+          window.setTimeout(() => {
+            if (Date.now() - vaciarArmado >= 4000) {
+              el.dataset.armado = '0';
+              el.textContent = 'Vaciar';
+            }
+          }, 4100);
+        }
+        return;
+      }
+
+      if (el.dataset.cancelar !== undefined) { cerrarPago(); return; }
+      if (el.dataset.confirmar !== undefined) { confirmarVenta(); return; }
+    });
+
+    document.addEventListener('input', (ev) => {
+      if (ev.target.id === 'direccion') {
+        direccion = ev.target.value;
+      }
+    });
+
+    $('#cobrar').addEventListener('click', abrirPago);
+
+    const asa = document.querySelector('[data-abrir-orden]');
+    if (asa) {
+      asa.addEventListener('click', () => {
+        const abierta = rail.classList.toggle('abierta');
+        asa.setAttribute('aria-expanded', String(abierta));
+        const ver = asa.querySelector('.asa-ver');
+        if (ver) ver.textContent = abierta ? 'Cerrar' : 'Ver orden';
+      });
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        if (cobrando) cerrarPago();
+        return;
+      }
+      if (ev.key === 'Enter' && !ev.target.closest('input')) {
+        ev.preventDefault();
+        if (cobrando) confirmarVenta();
+        else abrirPago();
+        return;
+      }
+      if (!cobrando || metodo !== 'efectivo') return;
+      if (ev.target.closest('input')) return;
+      if (/^[0-9]$/.test(ev.key)) { ev.preventDefault(); teclear(ev.key); }
+      else if (ev.key === 'Backspace') { ev.preventDefault(); teclear('borrar'); }
+    });
+
+  }
+
+  /* ---------- reloj ---------- */
+
+  function iniciarReloj() {
+    const relojes = document.querySelectorAll('[data-reloj]');
+    if (!relojes.length) return;
+    const pintar = () => {
+      const t = hora.format(new Date());
+      relojes.forEach((r) => { r.textContent = t; });
+    };
+    pintar();
+    window.setInterval(pintar, 30000);
+  }
+
+  /* ---------- ticket ---------- */
+
+  function iniciarTicket() {
+    const estado = cargarEstado();
+    const cont = document.getElementById('recibo');
+    const folio = Number(new URLSearchParams(location.search).get('folio'));
+    const venta = estado.ventas.find((v) => v.folio === folio) || estado.ventas[estado.ventas.length - 1];
+    if (!venta) {
+      cont.innerHTML = `
+        <div class="vacio-pagina">
+          <h2>Todavía no hay tickets</h2>
+          <p>Cuando cobres una orden, el ticket aparece aquí listo para imprimir.</p>
+          <a class="btn" href="index.html">Ir a vender</a>
+        </div>`;
+      return;
+    }
+    cont.innerHTML = reciboHTML(venta);
+    document.title = 'Ticket #' + venta.folio + ' · StopBurger';
+    document.getElementById('imprimir').addEventListener('click', () => window.print());
+  }
+
+  /* ---------- ventas ---------- */
+
+  function iniciarVentas() {
+    const estado = cargarEstado();
+    let filtro = 'hoy';
+    const tbody = document.getElementById('filas');
+    const botones = document.querySelectorAll('[data-filtro]');
+
+    function pintar() {
+      const lista = filtrar(estado.ventas, filtro).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+      const r = resumen(lista);
+      document.getElementById('kpi-tickets').textContent = r.tickets;
+      document.getElementById('kpi-total').textContent = bs(r.total);
+      document.getElementById('kpi-promedio').textContent = bs(r.promedio);
+      document.getElementById('kpi-articulos').textContent = r.articulos;
+
+      botones.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === filtro)));
+
+      if (!lista.length) {
+        tbody.innerHTML = '';
+        document.getElementById('tabla').hidden = true;
+        document.getElementById('tabla-vacia').hidden = false;
+        return;
+      }
+      document.getElementById('tabla').hidden = false;
+      document.getElementById('tabla-vacia').hidden = true;
+      tbody.innerHTML = lista.map((v) => {
+        const d = new Date(v.fecha);
+        const items = v.items.reduce((s, l) => s + l.qty, 0);
+        const resumenItems = v.items.slice(0, 2).map((l) => l.nombre).join(', ') + (v.items.length > 2 ? ' +' + (v.items.length - 2) : '');
+        const ubic = v.tipo === 'mesa' ? 'Mesa ' + v.mesa : TIPO[v.tipo];
+        return `<tr>
+          <td class="mono"><a class="folio" href="ticket.html?folio=${v.folio}">#${v.folio}</a></td>
+          <td class="mono">${hora.format(d)}<span class="celda-fecha">${fechaCorta.format(d).replace('.', '')}</span></td>
+          <td>${ubic}</td>
+          <td class="celda-items"><span>${esc(resumenItems)}</span><em>${items} art.</em></td>
+          <td>${PAGO[v.pago]}</td>
+          <td class="mono num">${bs(v.total)}</td>
+          <td><a class="ver" href="ticket.html?folio=${v.folio}">Ver</a></td>
+        </tr>`;
+      }).join('');
+    }
+
+    document.querySelectorAll('[data-filtro]').forEach((b) => {
+      b.addEventListener('click', () => { filtro = b.dataset.filtro; pintar(); });
+    });
+    pintar();
+
+    const reiniciar = document.getElementById('reiniciar');
+    if (reiniciar) {
+      reiniciar.addEventListener('click', () => {
+        if (reiniciar.dataset.armado === '1') {
+          localStorage.removeItem(CLAVE);
+          localStorage.removeItem(BORRADOR);
+          location.reload();
+        } else {
+          reiniciar.dataset.armado = '1';
+          reiniciar.textContent = '¿Reiniciar datos demo?';
+        }
+      });
+    }
+  }
+
+  /* ---------- reportes ---------- */
+
+  function iniciarReportes() {
+    const estado = cargarEstado();
+    const ventas = estado.ventas;
+    const hoy = ventas.filter((v) => esHoy(v.fecha));
+    const siete = ventas.filter((v) => enVentana7(v.fecha));
+    const rh = resumen(hoy);
+    const r7 = resumen(siete);
+
+    document.getElementById('kpi-hoy').textContent = bs(rh.total);
+    document.getElementById('kpi-hoy-sub').textContent = rh.tickets + (rh.tickets === 1 ? ' ticket' : ' tickets');
+    document.getElementById('kpi-semana').textContent = bs(r7.total);
+    document.getElementById('kpi-semana-sub').textContent = r7.tickets + ' tickets en 7 días';
+    document.getElementById('kpi-promedio').textContent = bs(r7.promedio);
+    document.getElementById('kpi-promedio-sub').textContent = 'por ticket';
+
+    const conteo = new Map();
+    siete.forEach((v) => v.items.forEach((l) => {
+      conteo.set(l.nombre, (conteo.get(l.nombre) || 0) + l.qty);
+    }));
+    const ranking = [...conteo.entries()].sort((a, b) => b[1] - a[1]);
+    const estrella = ranking[0];
+    document.getElementById('kpi-estrella').textContent = estrella ? estrella[0] : '—';
+    document.getElementById('kpi-estrella-sub').textContent = estrella ? estrella[1] + ' vendidos' : 'sin ventas';
+
+    // serie de 7 días
+    const dias = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - i);
+      const clave = claveDia(d);
+      const total = siete.filter((v) => claveDia(v.fecha) === clave).reduce((s, v) => s + v.total, 0);
+      dias.push({ d, total });
+    }
+    const maxDia = Math.max(...dias.map((x) => x.total), 1);
+    const grafico = document.getElementById('grafico-dias');
+    grafico.innerHTML = dias.map((x) => {
+      const alto = x.total ? Math.max(6, Math.round((x.total / maxDia) * 100)) : 0;
+      const etiqueta = diaCorto.format(x.d).replace('.', '') + ' ' + x.d.getDate();
+      return `<div class="barra-col" title="${etiqueta}: ${bs(x.total)}">
+        <span class="barra-valor">${x.total ? bs(x.total) : ''}</span>
+        <span class="barra" style="--alto:${alto}%" data-vacio="${x.total ? '0' : '1'}"></span>
+        <span class="barra-dia">${etiqueta}</span>
+      </div>`;
+    }).join('');
+
+    // top productos
+    const top = ranking.slice(0, 5);
+    const maxQty = Math.max(...top.map((x) => x[1]), 1);
+    document.getElementById('top-productos').innerHTML = top.length ? top.map(([nombre, qty], i) => `
+      <li class="top-item">
+        <span class="top-puesto">${i + 1}</span>
+        <div class="top-info">
+          <div class="top-nombre"><span>${esc(nombre)}</span><b>${qty} uds</b></div>
+          <span class="top-barra" style="--ancho:${Math.round((qty / maxQty) * 100)}%"></span>
+        </div>
+      </li>`).join('') : '<li class="vacio-lista">Sin ventas en los últimos 7 días.</li>';
+
+    // métodos de pago
+    const metodos = ['efectivo', 'tarjeta', 'qr'];
+    const totalMetodos = siete.length || 1;
+    const cuenta = metodos.map((m) => siete.filter((v) => v.pago === m).length);
+    document.getElementById('mix-pagos').innerHTML = metodos.map((m, i) => `
+      <span class="mix-seg mix-${m}" style="--ancho:${(cuenta[i] / totalMetodos) * 100}%"></span>`).join('');
+    document.getElementById('leyenda-pagos').innerHTML = metodos.map((m, i) => `
+      <li><span class="punto mix-${m}"></span>${PAGO[m]} <b>${cuenta[i]}</b> <em>${Math.round((cuenta[i] / totalMetodos) * 100)}%</em></li>`).join('');
+
+    // tipos de orden
+    const tipos = ['mesa', 'llevar', 'domicilio'];
+    const totalTipos = siete.length || 1;
+    const porTipo = tipos.map((t) => {
+      const lista = siete.filter((v) => v.tipo === t);
+      return { t, n: lista.length, total: lista.reduce((s, v) => s + v.total, 0) };
+    });
+    const maxTipo = Math.max(...porTipo.map((x) => x.total), 1);
+    document.getElementById('tipos-orden').innerHTML = porTipo.map((x) => `
+      <li class="tipo-item">
+        <div class="tipo-fila"><span>${TIPO[x.t]}</span><b>${x.n}</b></div>
+        <span class="tipo-barra" style="--ancho:${Math.round((x.total / maxTipo) * 100)}%"></span>
+        <em>${bs(x.total)}</em>
+      </li>`).join('');
+
+    const reiniciar = document.getElementById('reiniciar');
+    if (reiniciar) {
+      reiniciar.addEventListener('click', () => {
+        if (reiniciar.dataset.armado === '1') {
+          localStorage.removeItem(CLAVE);
+          localStorage.removeItem(BORRADOR);
+          location.reload();
+        } else {
+          reiniciar.dataset.armado = '1';
+          reiniciar.textContent = '¿Reiniciar datos demo?';
+        }
+      });
+    }
+  }
+
+  /* ---------- arranque ---------- */
+
+  document.addEventListener('DOMContentLoaded', () => {
+    iniciarReloj();
+    const pagina = document.body.dataset.page;
+    if (pagina === 'pos') iniciarPOS();
+    else if (pagina === 'ticket') iniciarTicket();
+    else if (pagina === 'ventas') iniciarVentas();
+    else if (pagina === 'reportes') iniciarReportes();
+  });
+})();

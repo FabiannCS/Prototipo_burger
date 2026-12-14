@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vender · StopBurger</title>
+  <meta name="description" content="Punto de venta de StopBurger: toma la orden, cobra y entrega el ticket.">
+  <meta name="theme-color" content="#D92B1F">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20' fill='%23D92B1F'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='bold' font-size='24' fill='white' text-anchor='middle'%3ESB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="pos">
+  <header class="top">
+    <a class="logo" href="index.html" aria-label="StopBurger, ir a vender">SB</a>
+    <a class="marca" href="index.html" style="text-decoration:none">STOPBURGER</a>
+    <nav class="nav" aria-label="Principal">
+      <a href="index.html" aria-current="page">Vender</a>
+      <a href="ventas.html">Ventas</a>
+      <a href="reportes.html">Reportes</a>
+    </nav>
+    <div class="top-meta"><span>CAJA 1</span><span data-reloj>--:--</span></div>
+  </header>
+
+  <main class="pos">
+    <section class="menu" aria-label="Menú">
+      <div class="menu-cab">
+        <div class="chips" id="categorias" role="group" aria-label="Categorías"></div>
+      </div>
+      <div class="productos" id="productos"></div>
+    </section>
+
+    <aside class="rail" id="rail" aria-label="Orden actual">
+      <button class="rail-asa" type="button" data-abrir-orden aria-expanded="false" aria-controls="rail-cuerpo">
+        <span class="asa-linea" aria-hidden="true"></span>
+        <span class="asa-resumen" id="asa-resumen">Orden vacía</span>
+        <span class="asa-ver">Ver orden</span>
+      </button>
+
+      <div class="rail-scroll" id="rail-cuerpo">
+        <div id="vista-orden">
+          <header class="rail-cab">
+            <p class="rail-folio">TICKET <b id="folio-nuevo">#—</b></p>
+            <p class="rail-sub">Sucursal Centro · <span data-reloj>--:--</span> · CAJA 1 · <span id="cantidad">0</span> art.</p>
+          </header>
+
+          <div class="selector-tipo" id="tipo-orden" role="group" aria-label="Tipo de orden">
+            <button type="button" data-tipo="mesa" aria-pressed="false">Mesa</button>
+            <button type="button" data-tipo="llevar" aria-pressed="true">Llevar</button>
+            <button type="button" data-tipo="domicilio" aria-pressed="false">Domicilio</button>
+          </div>
+          <div class="tipo-campo" id="tipo-campo"></div>
+
+          <div class="lineas" id="carrito" hidden></div>
+          <div class="carrito-vacio" id="carrito-vacio">
+            <p class="vacio-titulo">La tira está en blanco</p>
+            <p>Toca un producto del menú y aparecerá aquí, con su precio y cantidad.</p>
+          </div>
+
+          <div class="totales">
+            <div class="total-fila"><span>Artículos</span><span id="cantidad-2">0</span></div>
+            <div class="total-fila"><span>Tipo</span><span id="tipo-resumen">Para llevar</span></div>
+            <div class="total-grande"><span>TOTAL</span><strong id="total" aria-live="polite">Bs 0</strong></div>
+          </div>
+
+          <div class="rail-acciones">
+            <button class="btn btn-accion btn-cobrar" id="cobrar" type="button" disabled>COBRAR</button>
+            <button class="btn-texto" id="vaciar" type="button" data-vaciar hidden>Vaciar</button>
+          </div>
+          <p class="atajo">Enter cobra · Esc cierra el cobro</p>
+        </div>
+
+        <div id="vista-pago" hidden>
+          <div class="pago-cab">
+            <h2 class="pago-titulo">Cobrar</h2>
+            <p class="pago-total"><strong id="pago-total">Bs 0</strong></p>
+          </div>
+
+          <div class="metodos" role="group" aria-label="Método de pago">
+            <button type="button" data-metodo="efectivo" aria-pressed="true">Efectivo</button>
+            <button type="button" data-metodo="tarjeta" aria-pressed="false">Tarjeta</button>
+            <button type="button" data-metodo="qr" aria-pressed="false">QR</button>
+          </div>
+
+          <div class="caja-efectivo" id="caja-efectivo">
+            <div class="recibido-fila">
+              <span>Recibido</span>
+              <output id="recibido-texto">Bs 0</output>
+            </div>
+            <div class="rapidos" id="rapidos"></div>
+            <p class="cambio" id="cambio">Ingresa el efectivo recibido.</p>
+            <div class="teclado" role="group" aria-label="Teclado numérico">
+              <button type="button" data-tecla="1">1</button>
+              <button type="button" data-tecla="2">2</button>
+              <button type="button" data-tecla="3">3</button>
+              <button type="button" data-tecla="4">4</button>
+              <button type="button" data-tecla="5">5</button>
+              <button type="button" data-tecla="6">6</button>
+              <button type="button" data-tecla="7">7</button>
+              <button type="button" data-tecla="8">8</button>
+              <button type="button" data-tecla="9">9</button>
+              <button type="button" data-tecla="C" aria-label="Borrar todo">C</button>
+              <button type="button" data-tecla="0">0</button>
+              <button type="button" data-tecla="00">00</button>
+            </div>
+          </div>
+
+          <p class="aviso" id="aviso-pago" role="alert" hidden></p>
+          <button class="btn btn-accion btn-cobrar" id="confirmar" type="button" data-confirmar>COBRAR</button>
+          <button class="btn btn-linea" type="button" data-cancelar>Volver a la orden</button>
+          <p class="atajo">Enter confirma · Esc vuelve</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="sello-overlay" id="sello" hidden>
+    <div class="sello" aria-hidden="true">COBRADO</div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reportes · StopBurger</title>
+  <meta name="description" content="Reportes de StopBurger: ventas por día, productos más vendidos, métodos de pago y tipo de orden.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20' fill='%23D92B1F'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='bold' font-size='24' fill='white' text-anchor='middle'%3ESB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="reportes">
+  <header class="top">
+    <a class="logo" href="index.html" aria-label="StopBurger, ir a vender">SB</a>
+    <a class="marca" href="index.html" style="text-decoration:none">STOPBURGER</a>
+    <nav class="nav" aria-label="Principal">
+      <a href="index.html">Vender</a>
+      <a href="ventas.html">Ventas</a>
+      <a href="reportes.html" aria-current="page">Reportes</a>
+    </nav>
+    <div class="top-meta"><span>CAJA 1</span><span data-reloj>--:--</span></div>
+  </header>
+
+  <main class="pagina">
+    <div class="cabecera">
+      <div>
+        <h1 class="titulo">Reportes</h1>
+        <p class="subtitulo">Calculado con las ventas registradas en este navegador, últimos 7 días. Sin servidor y sin internet.</p>
+      </div>
+      <button class="btn-texto" id="reiniciar" type="button">Reiniciar datos demo</button>
+    </div>
+
+    <section class="kpis" aria-label="Indicadores">
+      <div class="kpi">
+        <span class="kpi-label">Ventas de hoy</span>
+        <b id="kpi-hoy">Bs 0</b>
+        <em id="kpi-hoy-sub">0 tickets</em>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Ventas 7 días</span>
+        <b id="kpi-semana">Bs 0</b>
+        <em id="kpi-semana-sub">0 tickets</em>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Ticket promedio</span>
+        <b id="kpi-promedio">Bs 0</b>
+        <em id="kpi-promedio-sub">por ticket</em>
+      </div>
+      <div class="kpi">
+        <span class="kpi-label">Producto estrella</span>
+        <b id="kpi-estrella" style="font-family:var(--display);font-size:21px;letter-spacing:.02em">—</b>
+        <em id="kpi-estrella-sub">sin ventas</em>
+      </div>
+    </section>
+
+    <div class="rejilla-reportes" style="margin-top:20px">
+      <section class="panel">
+        <div class="panel-cab">
+          <h2 class="panel-titulo">Últimos 7 días</h2>
+          <span class="panel-nota">Bs por día</span>
+        </div>
+        <div class="grafico-dias" id="grafico-dias" role="img" aria-label="Ventas por día de los últimos siete días"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-cab">
+          <h2 class="panel-titulo">Más vendidos</h2>
+          <span class="panel-nota">unidades</span>
+        </div>
+        <ul class="top-lista" id="top-productos"></ul>
+      </section>
+
+      <section class="panel">
+        <div class="panel-cab">
+          <h2 class="panel-titulo">Métodos de pago</h2>
+          <span class="panel-nota">7 días</span>
+        </div>
+        <div class="mix" id="mix-pagos" aria-hidden="true"></div>
+        <ul class="leyenda" id="leyenda-pagos"></ul>
+      </section>
+
+      <section class="panel">
+        <div class="panel-cab">
+          <h2 class="panel-titulo">Tipo de orden</h2>
+          <span class="panel-nota">7 días</span>
+        </div>
+        <ul class="tipos" id="tipos-orden"></ul>
+      </section>
+    </div>
+
+    <p class="nota-demo">Datos de demostración guardados en este navegador. Al cobrar una venta real, todo se recalcula al instante.</p>
+  </main>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

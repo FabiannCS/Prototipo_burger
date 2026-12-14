@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ventas · StopBurger</title>
+  <meta name="description" content="Historial de ventas de StopBurger: tickets, ingresos y ticket promedio.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20' fill='%23D92B1F'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='bold' font-size='24' fill='white' text-anchor='middle'%3ESB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="ventas">
+  <header class="top">
+    <a class="logo" href="index.html" aria-label="StopBurger, ir a vender">SB</a>
+    <a class="marca" href="index.html" style="text-decoration:none">STOPBURGER</a>
+    <nav class="nav" aria-label="Principal">
+      <a href="index.html">Vender</a>
+      <a href="ventas.html" aria-current="page">Ventas</a>
+      <a href="reportes.html">Reportes</a>
+    </nav>
+    <div class="top-meta"><span>CAJA 1</span><span data-reloj>--:--</span></div>
+  </header>
+
+  <main class="pagina">
+    <div class="cabecera">
+      <div>
+        <h1 class="titulo">Ventas</h1>
+        <p class="subtitulo">Cada ticket cobrado queda registrado aquí. Cambia el periodo y abre un folio para reimprimirlo.</p>
+      </div>
+      <div class="filtros" role="group" aria-label="Periodo">
+        <button class="chip" type="button" data-filtro="hoy" aria-pressed="true">Hoy</button>
+        <button class="chip" type="button" data-filtro="7d" aria-pressed="false">7 días</button>
+        <button class="chip" type="button" data-filtro="todas" aria-pressed="false">Todas</button>
+      </div>
+    </div>
+
+    <section class="kpis" aria-label="Resumen del periodo">
+      <div class="kpi"><span class="kpi-label">Tickets</span><b id="kpi-tickets">0</b><em>en el periodo</em></div>
+      <div class="kpi"><span class="kpi-label">Ingresos</span><b id="kpi-total">Bs 0</b><em>cobrados</em></div>
+      <div class="kpi"><span class="kpi-label">Ticket promedio</span><b id="kpi-promedio">Bs 0</b><em>por venta</em></div>
+      <div class="kpi"><span class="kpi-label">Artículos</span><b id="kpi-articulos">0</b><em>vendidos</em></div>
+    </section>
+
+    <section class="tabla-marco" style="margin-top:20px">
+      <table class="tabla" id="tabla">
+        <thead>
+          <tr>
+            <th scope="col">Folio</th>
+            <th scope="col">Hora</th>
+            <th scope="col">Tipo</th>
+            <th scope="col">Artículos</th>
+            <th scope="col">Pago</th>
+            <th scope="col" class="num">Total</th>
+            <th scope="col"><span class="oculto">Acción</span></th>
+          </tr>
+        </thead>
+        <tbody id="filas"></tbody>
+      </table>
+      <div class="tabla-vacia" id="tabla-vacia" hidden>
+        <h2>Sin ventas en este periodo</h2>
+        <p>Prueba con “Todas” o cobra una orden nueva.</p>
+        <a class="btn btn-linea" href="index.html">Ir a vender</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
