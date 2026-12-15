@@ -394,20 +394,23 @@
       }
     }
 
+    function actualizarResumenTipo() {
+      const resumenTipo = document.querySelector('#tipo-resumen');
+      if (resumenTipo) resumenTipo.textContent = tipo === 'mesa' ? 'Mesa ' + mesa : TIPO[tipo];
+    }
+
     function renderTipo() {
       document.querySelectorAll('[data-tipo]').forEach((b) => {
         b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
       });
-      const resumenTipo = document.querySelector('#tipo-resumen');
-      if (resumenTipo) resumenTipo.textContent = tipo === 'mesa' ? 'Mesa ' + mesa : TIPO[tipo];
+      actualizarResumenTipo();
       if (tipo === 'mesa') {
         contTipoCampo.innerHTML = `
-          <div class="mesa-paso">
+          <label class="mesa-campo" for="mesa">
             <span>Mesa</span>
-            <button type="button" data-mesa="-1" aria-label="Mesa anterior">−</button>
-            <strong>${mesa}</strong>
-            <button type="button" data-mesa="1" aria-label="Mesa siguiente">+</button>
-          </div>`;
+            <input id="mesa" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="${mesa}" autocomplete="off" aria-label="Número de mesa, del 1 al 20">
+            <span class="mesa-ayuda" aria-hidden="true">1–20</span>
+          </label>`;
       } else if (tipo === 'domicilio') {
         contTipoCampo.innerHTML = `
           <label class="campo-dir">
@@ -432,19 +435,21 @@
       const total = totalCarrito();
       const cambio = n - total;
       const salida = $('#cambio');
-      salida.classList.toggle('falta', metodo === 'efectivo' && n > 0 && cambio < 0);
-      salida.classList.toggle('ok', metodo === 'efectivo' && n > 0 && cambio >= 0);
+      salida.classList.toggle('falta', metodo === 'efectivo' && (Boolean(aviso) || (n > 0 && cambio < 0)));
+      salida.classList.toggle('ok', metodo === 'efectivo' && !aviso && n > 0 && cambio >= 0);
       salida.textContent = metodo !== 'efectivo'
         ? 'Cobro exacto, sin cambio.'
-        : n === 0
+        : aviso || (n === 0
           ? 'Ingresa el efectivo recibido.'
           : cambio < 0
             ? 'Faltan ' + bs(-cambio)
-            : 'Cambio ' + bs(cambio);
+            : 'Cambio ' + bs(cambio));
       const sugerencias = [...new Set([total, Math.ceil(total / 10) * 10, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100])]
         .filter((x) => x >= total).slice(0, 4);
-      $('#rapidos').innerHTML = sugerencias.map((x, i) =>
-        `<button type="button" class="rapido" data-rapido="${x}">${i === 0 ? 'Exacto' : ''} ${bs(x)}</button>`
+      const rapidos = $('#rapidos');
+      rapidos.style.setProperty('--n', sugerencias.length);
+      rapidos.innerHTML = sugerencias.map((x, i) =>
+        `<button type="button" class="rapido" data-rapido="${x}" aria-label="${i === 0 ? 'Monto exacto' : 'Recibido'} ${bs(x)}">${i === 0 ? '<span class="rapido-etq">Exacto</span> ' : ''}<span class="rapido-monto">${bs(x)}</span></button>`
       ).join('');
       const btn = $('#confirmar');
       btn.innerHTML = 'COBRAR <span class="importe">' + bs(total) + '</span>';
@@ -510,6 +515,7 @@
     }
 
     function teclear(valor) {
+      aviso = '';
       if (valor === 'C') { recibido = ''; renderPago(); return; }
       if (valor === '00') { recibido = recibido === '' ? '' : recibido + '00'; renderPago(); return; }
       if (valor === 'borrar') { recibido = recibido.slice(0, -1); renderPago(); return; }
@@ -538,7 +544,7 @@
     }
 
     document.addEventListener('click', (ev) => {
-      const el = ev.target.closest('[data-cat],[data-add],[data-mas],[data-menos],[data-tipo],[data-mesa],[data-metodo],[data-rapido],[data-tecla],[data-vaciar],[data-cancelar],[data-confirmar],[data-cerrar-pago]');
+      const el = ev.target.closest('[data-cat],[data-add],[data-mas],[data-menos],[data-tipo],[data-metodo],[data-rapido],[data-tecla],[data-vaciar],[data-cancelar],[data-confirmar],[data-cerrar-pago]');
       if (!el) return;
 
       if (el.dataset.cat) {
@@ -573,12 +579,6 @@
       if (el.dataset.tipo) {
         tipo = el.dataset.tipo;
         aviso = '';
-        renderTipo();
-        return;
-      }
-
-      if (el.dataset.mesa) {
-        mesa = Math.min(20, Math.max(1, mesa + Number(el.dataset.mesa)));
         renderTipo();
         return;
       }
@@ -628,7 +628,24 @@
     document.addEventListener('input', (ev) => {
       if (ev.target.id === 'direccion') {
         direccion = ev.target.value;
+        return;
       }
+      if (ev.target.id === 'mesa') {
+        const input = ev.target;
+        let valor = input.value.replace(/\D/g, '').slice(0, 2);
+        if (valor !== '' && Number(valor) > 20) valor = '20';
+        if (input.value !== valor) input.value = valor;
+        if (valor !== '' && Number(valor) >= 1) mesa = Number(valor);
+        actualizarResumenTipo();
+      }
+    });
+
+    document.addEventListener('change', (ev) => {
+      if (ev.target.id !== 'mesa') return;
+      const n = Number(ev.target.value);
+      mesa = Number.isFinite(n) && n > 0 ? Math.min(20, Math.max(1, n)) : Math.max(1, mesa);
+      ev.target.value = String(mesa);
+      actualizarResumenTipo();
     });
 
     $('#cobrar').addEventListener('click', abrirPago);
@@ -646,6 +663,11 @@
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') {
         if (cobrando) cerrarPago();
+        return;
+      }
+      if (ev.key === 'Enter' && ev.target.id === 'mesa') {
+        ev.preventDefault();
+        ev.target.blur();
         return;
       }
       if (ev.key === 'Enter' && !ev.target.closest('input')) {
@@ -698,6 +720,39 @@
     cont.innerHTML = reciboHTML(venta);
     document.title = 'Ticket #' + venta.folio + ' · StopBurger';
     document.getElementById('imprimir').addEventListener('click', () => window.print());
+
+    /* El recibo y las acciones deben caber juntos en la ventana sin scroll.
+       Se mide el espacio real y solo se reduce la escala si hace falta. */
+    const recibo = cont.querySelector('.recibo');
+    const pagina = document.querySelector('.ticket-pagina');
+    if (!recibo || !pagina) return;
+    const acciones = pagina.querySelector('.acciones-ticket');
+    let cuadro = 0;
+
+    function ajustarRecibo() {
+      recibo.style.zoom = '1';
+      const estilo = getComputedStyle(pagina);
+      const padX = parseFloat(estilo.paddingLeft) + parseFloat(estilo.paddingRight);
+      const padY = parseFloat(estilo.paddingTop) + parseFloat(estilo.paddingBottom);
+      const gap = parseFloat(estilo.rowGap) || 0;
+      const enColumna = estilo.flexDirection === 'column';
+      const cajaAcciones = acciones ? acciones.getBoundingClientRect() : { width: 0, height: 0 };
+      const anchoDisponible = pagina.clientWidth - padX - (enColumna ? 0 : cajaAcciones.width + gap);
+      const altoDisponible = pagina.clientHeight - padY - (enColumna ? cajaAcciones.height + gap : 0);
+      const escala = Math.min(1, anchoDisponible / recibo.offsetWidth, altoDisponible / recibo.offsetHeight);
+      if (Number.isFinite(escala) && escala > 0 && escala < 1) {
+        recibo.style.zoom = String(Math.max(0.5, Math.floor(escala * 1000) / 1000));
+      }
+    }
+
+    function programarAjuste() {
+      cancelAnimationFrame(cuadro);
+      cuadro = requestAnimationFrame(ajustarRecibo);
+    }
+
+    window.addEventListener('resize', programarAjuste);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(programarAjuste);
+    programarAjuste();
   }
 
   /* ---------- ventas ---------- */

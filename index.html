@@ -10,16 +10,7 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body data-page="pos">
-  <header class="top">
-    <a class="logo" href="index.html" aria-label="StopBurger, ir a vender">SB</a>
-    <a class="marca" href="index.html" style="text-decoration:none">STOPBURGER</a>
-    <nav class="nav" aria-label="Principal">
-      <a href="index.html" aria-current="page">Vender</a>
-      <a href="ventas.html">Ventas</a>
-      <a href="reportes.html">Reportes</a>
-    </nav>
-    <div class="top-meta"><span>CAJA 1</span><span data-reloj>--:--</span></div>
-  </header>
+  <div data-navbar></div>
 
   <main class="pos">
     <section class="menu" aria-label="Menú">
@@ -40,7 +31,7 @@
         <div id="vista-orden">
           <header class="rail-cab">
             <p class="rail-folio">TICKET <b id="folio-nuevo">#—</b></p>
-            <p class="rail-sub">Sucursal Centro · <span data-reloj>--:--</span> · CAJA 1 · <span id="cantidad">0</span> art.</p>
+            <p class="rail-sub">Hora:<span data-reloj>--:--</span> · CAJA 1 · <span id="cantidad">0</span> art.</p>
             <span class="rail-estado" aria-hidden="true">En curso</span>
           </header>
 
@@ -66,7 +57,7 @@
               <path d="M18 8h28v46l-4.7-3-4.6 3-4.7-3-4.7 3-4.6-3L18 54V8Z"/>
               <path d="M25 20h14M25 27h14M25 34h9"/>
             </svg>
-            <p class="vacio-titulo">La tira está en blanco</p>
+            <p class="vacio-titulo">La orden está vacía</p>
             <p>Toca un producto del menú y aparecerá aquí, con su precio y cantidad.</p>
           </div>
 
@@ -80,7 +71,6 @@
             <button class="btn btn-accion btn-cobrar" id="cobrar" type="button" disabled>COBRAR</button>
             <button class="btn-texto" id="vaciar" type="button" data-vaciar hidden>Vaciar</button>
           </div>
-          <p class="atajo">Enter cobra · Esc cierra el cobro</p>
         </div>
 
         <div id="vista-pago" hidden>
@@ -130,10 +120,11 @@
             </div>
           </div>
 
-          <p class="aviso" id="aviso-pago" role="alert" hidden></p>
-          <button class="btn btn-accion btn-cobrar" id="confirmar" type="button" data-confirmar>COBRAR</button>
-          <button class="btn btn-linea" type="button" data-cancelar>Volver a la orden</button>
-          <p class="atajo">Enter confirma · Esc vuelve</p>
+          <p class="solo-lectores" id="aviso-pago" role="alert" hidden></p>
+          <div class="pago-pie">
+            <button class="btn btn-accion btn-cobrar" id="confirmar" type="button" data-confirmar>COBRAR</button>
+            <button class="btn btn-linea" type="button" data-cancelar>Volver a la orden</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -143,6 +134,7 @@
     <div class="sello" aria-hidden="true">COBRADO</div>
   </div>
 
+  <script src="js/navbar.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
