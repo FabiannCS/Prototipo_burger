@@ -4,6 +4,7 @@
 
   const CLAVE = 'stopburger_v1';
   const BORRADOR = 'stopburger_borrador_v1';
+  const CATALOGO = 'stopburger_productos_v1';
   const MINUTO = 60000;
 
   const CATEGORIAS = [
@@ -15,7 +16,9 @@
     { id: 'postres', nombre: 'Postres' }
   ];
 
-  const PRODUCTOS = [
+  /* Menú de fábrica. Los productos que crea el usuario se guardan aparte
+     (CATALOGO, en este navegador) y se suman a su categoría. */
+  const PRODUCTOS_BASE = [
     { id: 'combo-stop', nombre: 'Combo Stop', cat: 'combos', precio: 45, desc: 'Clásica + papas + refresco' },
     { id: 'combo-doble', nombre: 'Combo Doble', cat: 'combos', precio: 55, desc: 'Doble carne + papas + refresco' },
     { id: 'combo-pollo', nombre: 'Combo Pollo', cat: 'combos', precio: 42, desc: 'Pollo crispy + papas + refresco' },
@@ -34,7 +37,8 @@
     { id: 'brownie', nombre: 'Brownie', cat: 'postres', precio: 15, desc: 'Con nuez' }
   ];
 
-  const POR_ID = new Map(PRODUCTOS.map((p) => [p.id, p]));
+  const PRODUCTOS = [];
+  const POR_ID = new Map();
   const CAT_NOMBRE = new Map(CATEGORIAS.map((c) => [c.id, c.nombre]));
   const TIPO = { mesa: 'Mesa', llevar: 'Para llevar', domicilio: 'Domicilio' };
   const PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', qr: 'QR' };
@@ -77,6 +81,90 @@
     escribir(CLAVE, estado);
   }
 
+  /* ---------- catálogo: productos creados por el usuario ---------- */
+
+  const NOMBRE_MAX = 40;
+  const DESC_MAX = 60;
+  const PRECIO_MAX = 9999;
+  const CATS_PRODUCTO = CATEGORIAS.filter((c) => c.id !== 'todo');
+  const normalizar = (t) => String(t || '').trim().replace(/\s+/g, ' ');
+
+  function leerPropios() {
+    const lista = leer(CATALOGO, []);
+    return (Array.isArray(lista) ? lista : []).filter((p) =>
+      p && typeof p.id === 'string' && typeof p.nombre === 'string' &&
+      CAT_NOMBRE.has(p.cat) && p.cat !== 'todo' && Number.isFinite(p.precio) && p.precio > 0);
+  }
+
+  /* Rearma PRODUCTOS y POR_ID: menú de fábrica + propios, agrupados por categoría. */
+  function cargarCatalogo() {
+    const propios = leerPropios().map((p) => ({ id: p.id, nombre: p.nombre, cat: p.cat, precio: p.precio, desc: p.desc || '', propio: true }));
+    PRODUCTOS.length = 0;
+    CATS_PRODUCTO.forEach((c) => {
+      PRODUCTOS.push(...PRODUCTOS_BASE.filter((p) => p.cat === c.id), ...propios.filter((p) => p.cat === c.id));
+    });
+    POR_ID.clear();
+    PRODUCTOS.forEach((p) => POR_ID.set(p.id, p));
+  }
+
+  function guardarPropios() {
+    escribir(CATALOGO, PRODUCTOS.filter((p) => p.propio).map(({ id, nombre, cat, precio, desc }) => ({ id, nombre, cat, precio, desc })));
+    cargarCatalogo();
+  }
+
+  /* Devuelve los datos limpios o lanza un Error con un mensaje para el usuario. */
+  function validarProducto(datos, idActual) {
+    const nombre = normalizar(datos.nombre);
+    const desc = normalizar(datos.desc);
+    const precioTexto = String(datos.precio == null ? '' : datos.precio).trim().replace(',', '.');
+    const precio = Number(precioTexto);
+    if (!nombre) throw new Error('Escribe el nombre del producto.');
+    if (nombre.length > NOMBRE_MAX) throw new Error('El nombre admite hasta ' + NOMBRE_MAX + ' caracteres.');
+    if (PRODUCTOS.some((p) => p.id !== idActual && p.nombre.toLowerCase() === nombre.toLowerCase())) {
+      throw new Error('Ya existe un producto llamado “' + nombre + '”.');
+    }
+    if (!CATS_PRODUCTO.some((c) => c.id === datos.cat)) throw new Error('Elige una categoría.');
+    if (!precioTexto || !Number.isInteger(precio) || precio < 1 || precio > PRECIO_MAX) {
+      throw new Error('El precio va en bolivianos enteros, de 1 a ' + PRECIO_MAX + '.');
+    }
+    if (desc.length > DESC_MAX) throw new Error('La descripción admite hasta ' + DESC_MAX + ' caracteres.');
+    return { nombre, cat: datos.cat, precio, desc };
+  }
+
+  function crearProducto(datos) {
+    const limpio = validarProducto(datos);
+    const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    PRODUCTOS.push({ id, ...limpio, propio: true });
+    guardarPropios();
+    return POR_ID.get(id);
+  }
+
+  function editarProducto(id, datos) {
+    const actual = POR_ID.get(id);
+    if (!actual || !actual.propio) throw new Error('Solo se pueden editar los productos creados aquí.');
+    Object.assign(actual, validarProducto(datos, id));
+    guardarPropios();
+    return POR_ID.get(id);
+  }
+
+  function eliminarProducto(id) {
+    const actual = POR_ID.get(id);
+    if (!actual || !actual.propio) return;
+    PRODUCTOS.splice(PRODUCTOS.indexOf(actual), 1);
+    guardarPropios();
+  }
+
+  /* Otra pestaña cambió el catálogo (localStorage avisa solo a las demás pestañas). */
+  function escucharCambioCatalogo(alCambiar) {
+    window.addEventListener('storage', (ev) => {
+      if (ev.key !== CATALOGO && ev.key !== null) return;
+      cargarCatalogo();
+      alCambiar();
+    });
+  }
+
+  cargarCatalogo();
+
   /* ---------- imágenes de productos ----------
      Cada producto trae una ilustración en assets/img/productos/<id>.svg.
      Las fotos que sube el usuario se recortan en cuadrado, se comprimen y se
@@ -90,7 +178,11 @@
   const CANAL_IMAGENES = 'stopburger_imagenes';
   const urlsPropias = new Map();
 
-  const imagenPorDefecto = (id) => IMG_BASE + id + '.svg';
+  /* Los productos creados usan una ilustración genérica de su categoría. */
+  const imagenPorDefecto = (id) => {
+    const p = POR_ID.get(id);
+    return IMG_BASE + (p && p.propio ? 'nuevo-' + p.cat : id) + '.svg';
+  };
   const imagenDe = (id) => urlsPropias.get(id) || imagenPorDefecto(id);
   const tieneImagenPropia = (id) => urlsPropias.has(id);
 
@@ -133,7 +225,7 @@
       const limite = new Promise((resolver) => window.setTimeout(() => resolver([]), 1500));
       const registros = await Promise.race([lectura, limite]);
       (registros || []).forEach((r) => {
-        if (POR_ID.has(r.id) && r.blob) urlsPropias.set(r.id, URL.createObjectURL(r.blob));
+        if (r && r.id && r.blob) urlsPropias.set(r.id, URL.createObjectURL(r.blob));
       });
     } catch (e) {
       /* sin IndexedDB: se muestran las ilustraciones */
@@ -455,8 +547,8 @@
           <span class="producto-cuerpo">
             <span class="producto-textos">
               ${mostrarCategoria ? `<span class="producto-cat">${CAT_NOMBRE.get(p.cat)}</span>` : ''}
-              <span class="producto-nombre">${p.nombre}</span>
-              <span class="producto-desc">${p.desc}</span>
+              <span class="producto-nombre">${esc(p.nombre)}</span>
+              ${p.desc ? `<span class="producto-desc">${esc(p.desc)}</span>` : ''}
             </span>
             <img class="producto-img" src="${imagenDe(p.id)}" alt="" width="56" height="56" decoding="async">
           </span>
@@ -493,16 +585,17 @@
       contVacio.hidden = !vacio;
       contCarrito.innerHTML = carrito.map((l) => {
         const p = POR_ID.get(l.id);
+        const nombre = esc(p.nombre);
         return `
           <div class="linea">
             <div class="linea-info">
-              <strong>${p.nombre}</strong>
+              <strong>${nombre}</strong>
               <span>${bs(p.precio)} c/u</span>
             </div>
-            <div class="paso" role="group" aria-label="Cantidad de ${p.nombre}">
-              <button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${p.nombre}">−</button>
+            <div class="paso" role="group" aria-label="Cantidad de ${nombre}">
+              <button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${nombre}">−</button>
               <span>${l.qty}</span>
-              <button type="button" data-mas="${p.id}" aria-label="Agregar uno de ${p.nombre}">+</button>
+              <button type="button" data-mas="${p.id}" aria-label="Agregar uno de ${nombre}">+</button>
             </div>
             <span class="linea-total">${bs(p.precio * l.qty)}</span>
           </div>`;
@@ -673,6 +766,13 @@
     /* Las fotos propias viven en IndexedDB: el menú se pinta cuando ya se leyeron. */
     cargarImagenes().then(renderProductos);
     escucharCambioImagenes(renderProductos);
+    /* Si en otra pestaña se crea, edita o elimina un producto, el menú y la orden se actualizan. */
+    escucharCambioCatalogo(() => {
+      carrito = carrito.filter((l) => POR_ID.has(l.id));
+      renderProductos();
+      renderCarrito();
+      if (cobrando) renderPago();
+    });
     const folioEl = $('#folio-nuevo');
     if (folioEl) folioEl.textContent = '#' + estado.siguienteFolio;
     const folioPago = $('#pago-folio');
@@ -1061,7 +1161,7 @@
     }
   }
 
-  /* ---------- productos: imágenes ---------- */
+  /* ---------- productos: catálogo e imágenes ---------- */
 
   function iniciarProductos() {
     const cont = document.getElementById('fichas');
@@ -1081,15 +1181,18 @@
       const propia = tieneImagenPropia(p.id);
       const aviso = avisos.get(p.id);
       return `
-        <article class="ficha" data-ficha="${p.id}">
+        <article class="ficha" data-ficha="${p.id}" data-propio="${p.propio ? '1' : '0'}" tabindex="-1">
           <div class="ficha-foto" data-soltar="${p.id}">
             <img src="${imagenDe(p.id)}" alt="${esc(p.nombre)}" width="240" height="240" decoding="async">
             <span class="ficha-origen" data-propia="${propia ? '1' : '0'}">${propia ? 'Foto propia' : 'Ilustración'}</span>
           </div>
           <div class="ficha-datos">
-            <span class="producto-cat">${CAT_NOMBRE.get(p.cat)}</span>
+            <div class="ficha-cat-fila">
+              <span class="producto-cat">${CAT_NOMBRE.get(p.cat)}${p.propio ? ' · <b class="ficha-creado" title="Creado en esta caja">Propio</b>' : ''}</span>
+              ${p.propio ? `<button class="btn-texto btn-editar" type="button" data-editar="${p.id}" aria-label="Editar ${esc(p.nombre)}">Editar</button>` : ''}
+            </div>
             <h2 class="ficha-nombre">${esc(p.nombre)}</h2>
-            <p class="ficha-meta"><span class="mono">${bs(p.precio)}</span> · ${esc(p.desc)}</p>
+            <p class="ficha-meta"><span class="mono">${bs(p.precio)}</span>${p.desc ? ' · ' + esc(p.desc) : ''}</p>
           </div>
           <div class="ficha-acciones">
             <label class="btn btn-linea btn-subir">
@@ -1107,9 +1210,10 @@
       const lista = categoria === 'todo' ? PRODUCTOS : PRODUCTOS.filter((p) => p.cat === categoria);
       cont.innerHTML = lista.map(fichaHTML).join('');
       const propias = PRODUCTOS.filter((p) => tieneImagenPropia(p.id)).length;
-      contadorEl.textContent = propias === 0
-        ? 'Todos los productos usan su ilustración.'
-        : propias + (propias === 1 ? ' producto usa foto propia.' : ' productos usan foto propia.');
+      const creados = PRODUCTOS.filter((p) => p.propio).length;
+      contadorEl.textContent = PRODUCTOS.length + ' productos'
+        + (creados ? ' · ' + creados + (creados === 1 ? ' creado aquí' : ' creados aquí') : '')
+        + ' · ' + (propias ? propias + ' con foto propia' : 'todos con ilustración');
       quitarTodas.hidden = propias === 0;
       quitarTodas.dataset.armado = '0';
       quitarTodas.textContent = 'Quitar todas las fotos';
@@ -1153,6 +1257,8 @@
     });
 
     cont.addEventListener('click', async (ev) => {
+      const editar = ev.target.closest('[data-editar]');
+      if (editar) { abrirDialogo(editar.dataset.editar); return; }
       const quitar = ev.target.closest('[data-quitar]');
       if (!quitar) return;
       const id = quitar.dataset.quitar;
@@ -1211,9 +1317,134 @@
       pintar();
     });
 
+    /* --- crear / editar / eliminar productos --- */
+
+    const dialogo = document.getElementById('dialogo-producto');
+    const form = document.getElementById('form-producto');
+    const campos = form.elements;
+    const tituloDialogo = document.getElementById('dialogo-titulo');
+    const errorEl = document.getElementById('form-error');
+    const fotoNombre = document.getElementById('foto-nombre');
+    const guardarBtn = document.getElementById('guardar-producto');
+    const eliminarBtn = document.getElementById('eliminar-producto');
+    let editando = null;
+
+    campos.cat.innerHTML = CATS_PRODUCTO.map((c) => `<option value="${c.id}">${c.nombre}</option>`).join('');
+
+    function mostrarError(texto) {
+      errorEl.textContent = texto;
+      errorEl.hidden = !texto;
+    }
+
+    function desarmarEliminar() {
+      eliminarBtn.dataset.armado = '0';
+      eliminarBtn.textContent = 'Eliminar producto';
+    }
+
+    function abrirDialogo(id) {
+      const p = id ? POR_ID.get(id) : null;
+      if (id && (!p || !p.propio)) return;
+      editando = p ? p.id : null;
+      form.reset();
+      campos.nombre.value = p ? p.nombre : '';
+      campos.cat.value = p ? p.cat : (categoria !== 'todo' ? categoria : 'hamburguesas');
+      campos.precio.value = p ? String(p.precio) : '';
+      campos.desc.value = p ? p.desc : '';
+      fotoNombre.textContent = p && tieneImagenPropia(p.id) ? 'Cambiar foto' : 'Elegir foto';
+      tituloDialogo.textContent = p ? 'Editar producto' : 'Nuevo producto';
+      guardarBtn.textContent = p ? 'Guardar cambios' : 'Crear producto';
+      eliminarBtn.hidden = !p;
+      desarmarEliminar();
+      mostrarError('');
+      dialogo.showModal();
+      campos.nombre.focus();
+    }
+
+    function mostrarFicha(p, tipo, texto) {
+      avisar(p.id, tipo, texto);
+      if (categoria !== 'todo' && categoria !== p.cat) {
+        categoria = p.cat;
+        pintarFiltros();
+      }
+      pintar();
+      const ficha = cont.querySelector(`[data-ficha="${p.id}"]`);
+      if (ficha) {
+        ficha.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        ficha.focus({ preventScroll: true });
+      }
+    }
+
+    document.getElementById('nuevo-producto').addEventListener('click', () => abrirDialogo(null));
+
+    dialogo.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-cerrar-dialogo]')) dialogo.close();
+    });
+
+    /* Solo números enteros en el precio. */
+    campos.precio.addEventListener('input', () => {
+      const limpio = campos.precio.value.replace(/\D/g, '').slice(0, 4);
+      if (campos.precio.value !== limpio) campos.precio.value = limpio;
+    });
+
+    campos.foto.addEventListener('change', () => {
+      const archivo = campos.foto.files && campos.foto.files[0];
+      fotoNombre.textContent = archivo ? archivo.name : 'Elegir foto';
+    });
+
+    form.addEventListener('input', () => { if (!errorEl.hidden) mostrarError(''); });
+
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const datos = { nombre: campos.nombre.value, cat: campos.cat.value, precio: campos.precio.value, desc: campos.desc.value };
+      const archivo = campos.foto.files && campos.foto.files[0];
+      guardarBtn.disabled = true;
+      try {
+        validarProducto(datos, editando || undefined);
+        /* La foto se procesa antes de guardar: si no sirve, no se crea nada. */
+        const blob = archivo ? await prepararImagen(archivo) : null;
+        const p = editando ? editarProducto(editando, datos) : crearProducto(datos);
+        let tipo = 'ok';
+        let texto = editando ? 'Cambios guardados.' : 'Producto creado: ya aparece en Vender.';
+        if (blob) {
+          try {
+            await guardarImagen(p.id, blob);
+          } catch (e) {
+            tipo = 'error';
+            texto += ' La foto no se pudo guardar.';
+          }
+        }
+        dialogo.close();
+        mostrarFicha(p, tipo, texto);
+      } catch (e) {
+        mostrarError(e && e.message ? e.message : 'No se pudo guardar el producto.');
+      } finally {
+        guardarBtn.disabled = false;
+      }
+    });
+
+    eliminarBtn.addEventListener('click', async () => {
+      const p = POR_ID.get(editando);
+      if (!p) { dialogo.close(); return; }
+      if (eliminarBtn.dataset.armado !== '1') {
+        eliminarBtn.dataset.armado = '1';
+        eliminarBtn.textContent = '¿Seguro? Toca otra vez para eliminar';
+        return;
+      }
+      eliminarProducto(p.id);
+      try { await borrarImagen(p.id); } catch (e) { /* sin foto que borrar */ }
+      dialogo.close();
+      pintar();
+      contadorEl.textContent = '“' + p.nombre + '” se eliminó. Las ventas anteriores lo conservan. ' + contadorEl.textContent;
+      document.getElementById('nuevo-producto').focus();
+    });
+
     pintarFiltros();
     cargarImagenes().then(pintar);
     escucharCambioImagenes(pintar);
+    escucharCambioCatalogo(() => {
+      if (editando && !POR_ID.has(editando) && dialogo.open) dialogo.close();
+      pintar();
+    });
   }
 
   /* ---------- arranque ---------- */

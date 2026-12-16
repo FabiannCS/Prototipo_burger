@@ -28,7 +28,7 @@ Counter service. Order types: mesa/local (with table number), para llevar, domic
 
 ## Capabilities and Constraints
 
-Confirmed: menu of 16 products in 5 categories, surfaced through a "Todo" filter that reveals all 16 at once; cart with quantities; order type; payment method; change calculation; auto-incrementing folio; printable 80 mm ticket; product images (illustration by default, photo upload per product, cropped square and stored in the browser); sales history with today / 7 days / all filters; reports with KPIs, 7-day bars, top products, payment mix and order-type split; reset demo data. Currency Bs (es-BO), no tax breakdown. Offline, no backend, no login, no inventory, no multi-cashier, no fiscal printer, no invoicing. Spanish (Bolivia).
+Confirmed: menu of 16 products in 5 categories, surfaced through a "Todo" filter that reveals all 16 at once; cart with quantities; order type; payment method; change calculation; auto-incrementing folio; printable 80 mm ticket; product images (illustration by default, photo upload per product, cropped square and stored in the browser); create, edit and delete custom products (name, category, price, optional description and photo; stored in the browser, factory menu stays fixed); sales history with today / 7 days / all filters; reports with KPIs, 7-day bars, top products, payment mix and order-type split; reset demo data. Currency Bs (es-BO), no tax breakdown. Offline, no backend, no login, no inventory, no multi-cashier, no fiscal printer, no invoicing. Spanish (Bolivia).
 
 ## Brand Commitments
 

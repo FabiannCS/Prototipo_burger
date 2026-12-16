@@ -351,6 +351,18 @@ PRODUCTOS = {
 }
 
 
+def campana():
+    """Ilustración genérica para productos creados por el usuario: campana de servir sobre plato."""
+    s = f'<ellipse cx="80" cy="132" rx="56" ry="6" fill="{SOMBRA}"/>'
+    s += f'<ellipse cx="80" cy="120" rx="60" ry="11" {contorno(BLANCO)}/>'
+    s += f'<path d="M30 116 Q30 58 80 58 Q130 58 130 116 Z" {contorno("#C9CED3")}/>'
+    s += f'<path d="M48 104 Q48 74 72 68" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity=".8"/>'
+    s += f'<path d="M26 116 H134" {contorno("none")}/>'
+    s += f'<rect x="72" y="46" width="16" height="12" rx="4" {contorno(ROJO)}/>'
+    s += f'<path d="M80 28 L83 35 L90 35 L84.5 39.5 L86.5 46 L80 42 L73.5 46 L75.5 39.5 L70 35 L77 35 Z" fill="{QUESO}" stroke="{TINTA}" stroke-width="2" stroke-linejoin="round"/>'
+    return s
+
+
 def svg(fondo, cuerpo, titulo):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="{titulo}">'
             f'<rect width="160" height="160" fill="{fondo}"/>{cuerpo}</svg>\n')
@@ -361,7 +373,10 @@ def main():
     salida.mkdir(parents=True, exist_ok=True)
     for pid, (cat, fn) in PRODUCTOS.items():
         (salida / f"{pid}.svg").write_text(svg(FONDOS[cat], fn(), pid), encoding="utf-8")
-    print(f"{len(PRODUCTOS)} ilustraciones en {salida}")
+    # Una genérica por categoría para los productos que crea el usuario.
+    for cat, fondo in FONDOS.items():
+        (salida / f"nuevo-{cat}.svg").write_text(svg(fondo, campana(), "producto nuevo"), encoding="utf-8")
+    print(f"{len(PRODUCTOS)} ilustraciones + {len(FONDOS)} genéricas en {salida}")
 
 
 if __name__ == "__main__":
