@@ -77,6 +77,142 @@
     escribir(CLAVE, estado);
   }
 
+  /* ---------- imágenes de productos ----------
+     Cada producto trae una ilustración en assets/img/productos/<id>.svg.
+     Las fotos que sube el usuario se recortan en cuadrado, se comprimen y se
+     guardan en IndexedDB (en este navegador, igual que las ventas). */
+
+  const IMG_BASE = 'assets/img/productos/';
+  const IMG_DB = 'stopburger_imagenes';
+  const IMG_ALMACEN = 'imagenes';
+  const IMG_LADO = 480;
+  const IMG_MAX_BYTES = 15 * 1024 * 1024;
+  const CANAL_IMAGENES = 'stopburger_imagenes';
+  const urlsPropias = new Map();
+
+  const imagenPorDefecto = (id) => IMG_BASE + id + '.svg';
+  const imagenDe = (id) => urlsPropias.get(id) || imagenPorDefecto(id);
+  const tieneImagenPropia = (id) => urlsPropias.has(id);
+
+  function abrirImagenes() {
+    return new Promise((resolver, rechazar) => {
+      if (!('indexedDB' in window)) { rechazar(new Error('Este navegador no guarda imágenes.')); return; }
+      const pedido = indexedDB.open(IMG_DB, 1);
+      pedido.onupgradeneeded = () => pedido.result.createObjectStore(IMG_ALMACEN, { keyPath: 'id' });
+      pedido.onsuccess = () => resolver(pedido.result);
+      pedido.onerror = () => rechazar(pedido.error);
+      pedido.onblocked = () => rechazar(new Error('Cierra otras pestañas de StopBurger e intenta de nuevo.'));
+    });
+  }
+
+  async function operarImagenes(modo, accion) {
+    const db = await abrirImagenes();
+    try {
+      return await new Promise((resolver, rechazar) => {
+        const tx = db.transaction(IMG_ALMACEN, modo);
+        const pedido = accion(tx.objectStore(IMG_ALMACEN));
+        tx.oncomplete = () => resolver(pedido ? pedido.result : undefined);
+        tx.onerror = () => rechazar(tx.error);
+        tx.onabort = () => rechazar(tx.error || new Error('No se pudo guardar la imagen.'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  function soltarUrl(id) {
+    const previa = urlsPropias.get(id);
+    if (previa) URL.revokeObjectURL(previa);
+    urlsPropias.delete(id);
+  }
+
+  async function cargarImagenes() {
+    [...urlsPropias.keys()].forEach(soltarUrl);
+    try {
+      const lectura = operarImagenes('readonly', (a) => a.getAll());
+      const limite = new Promise((resolver) => window.setTimeout(() => resolver([]), 1500));
+      const registros = await Promise.race([lectura, limite]);
+      (registros || []).forEach((r) => {
+        if (POR_ID.has(r.id) && r.blob) urlsPropias.set(r.id, URL.createObjectURL(r.blob));
+      });
+    } catch (e) {
+      /* sin IndexedDB: se muestran las ilustraciones */
+    }
+  }
+
+  /* Un solo canal por página: así una pestaña no recibe su propio aviso,
+     pero el POS abierto en otra pestaña se entera de las fotos nuevas. */
+  let canalImagenes = null;
+  function canal() {
+    if (!canalImagenes && 'BroadcastChannel' in window) canalImagenes = new BroadcastChannel(CANAL_IMAGENES);
+    return canalImagenes;
+  }
+
+  function avisarCambioImagenes() {
+    const c = canal();
+    if (c) c.postMessage('cambio');
+  }
+
+  function escucharCambioImagenes(alCambiar) {
+    const c = canal();
+    if (c) c.onmessage = () => cargarImagenes().then(alCambiar);
+  }
+
+  async function guardarImagen(id, blob) {
+    await operarImagenes('readwrite', (a) => a.put({ id, blob, fecha: new Date().toISOString() }));
+    soltarUrl(id);
+    urlsPropias.set(id, URL.createObjectURL(blob));
+    avisarCambioImagenes();
+  }
+
+  async function borrarImagen(id) {
+    await operarImagenes('readwrite', (a) => a.delete(id));
+    soltarUrl(id);
+    avisarCambioImagenes();
+  }
+
+  async function borrarTodasLasImagenes() {
+    await operarImagenes('readwrite', (a) => a.clear());
+    [...urlsPropias.keys()].forEach(soltarUrl);
+    avisarCambioImagenes();
+  }
+
+  function leerComoImagen(archivo) {
+    return new Promise((resolver, rechazar) => {
+      const url = URL.createObjectURL(archivo);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolver(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); rechazar(new Error('No se pudo abrir esa imagen.')); };
+      img.src = url;
+    });
+  }
+
+  const lienzoABlob = (lienzo, tipo, calidad) =>
+    new Promise((resolver) => lienzo.toBlob(resolver, tipo, calidad));
+
+  /* Recorta al centro en cuadrado y reduce a IMG_LADO px como máximo (WebP, o JPEG si no hay WebP). */
+  async function prepararImagen(archivo) {
+    if (!archivo || !/^image\//.test(archivo.type)) throw new Error('Elige un archivo de imagen (JPG, PNG o WebP).');
+    if (archivo.size > IMG_MAX_BYTES) throw new Error('La imagen pesa más de 15 MB.');
+    const img = await leerComoImagen(archivo);
+    const ancho = img.naturalWidth || IMG_LADO;
+    const alto = img.naturalHeight || IMG_LADO;
+    const lado = Math.min(ancho, alto);
+    const destino = Math.min(IMG_LADO, lado);
+    const lienzo = document.createElement('canvas');
+    lienzo.width = destino;
+    lienzo.height = destino;
+    const ctx = lienzo.getContext('2d');
+    ctx.fillStyle = '#FFFDF8';
+    ctx.fillRect(0, 0, destino, destino);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (ancho - lado) / 2, (alto - lado) / 2, lado, lado, 0, 0, destino, destino);
+    let blob = await lienzoABlob(lienzo, 'image/webp', 0.85);
+    if (!blob || blob.type !== 'image/webp') blob = await lienzoABlob(lienzo, 'image/jpeg', 0.85);
+    if (!blob) throw new Error('No se pudo procesar la imagen.');
+    return blob;
+  }
+
   /* ---------- fechas ---------- */
 
   function claveDia(valor) {
@@ -316,9 +452,14 @@
       contProductos.innerHTML = lista.map((p) => `
         <button type="button" class="producto" data-add="${p.id}">
           ${enCarrito.get(p.id) ? `<span class="producto-qty" aria-hidden="true">×${enCarrito.get(p.id)}</span>` : ''}
-          ${mostrarCategoria ? `<span class="producto-cat">${CAT_NOMBRE.get(p.cat)}</span>` : ''}
-          <span class="producto-nombre">${p.nombre}</span>
-          <span class="producto-desc">${p.desc}</span>
+          <span class="producto-cuerpo">
+            <span class="producto-textos">
+              ${mostrarCategoria ? `<span class="producto-cat">${CAT_NOMBRE.get(p.cat)}</span>` : ''}
+              <span class="producto-nombre">${p.nombre}</span>
+              <span class="producto-desc">${p.desc}</span>
+            </span>
+            <img class="producto-img" src="${imagenDe(p.id)}" alt="" width="56" height="56" decoding="async">
+          </span>
           <span class="producto-pie">
             <span class="precio">${bs(p.precio)}</span>
             <span class="mas" aria-hidden="true">+</span>
@@ -527,9 +668,11 @@
     /* eventos */
 
     renderCategorias();
-    renderProductos();
     renderCarrito();
     renderTipo();
+    /* Las fotos propias viven en IndexedDB: el menú se pinta cuando ya se leyeron. */
+    cargarImagenes().then(renderProductos);
+    escucharCambioImagenes(renderProductos);
     const folioEl = $('#folio-nuevo');
     if (folioEl) folioEl.textContent = '#' + estado.siguienteFolio;
     const folioPago = $('#pago-folio');
@@ -918,6 +1061,161 @@
     }
   }
 
+  /* ---------- productos: imágenes ---------- */
+
+  function iniciarProductos() {
+    const cont = document.getElementById('fichas');
+    const contFiltros = document.getElementById('filtro-cat');
+    const contadorEl = document.getElementById('contador-fotos');
+    const quitarTodas = document.getElementById('quitar-todas');
+    const avisos = new Map();
+    let categoria = 'todo';
+
+    function pintarFiltros() {
+      contFiltros.innerHTML = CATEGORIAS.map((c) =>
+        `<button type="button" class="chip" data-filtro-cat="${c.id}" aria-pressed="${c.id === categoria}">${c.nombre}</button>`
+      ).join('');
+    }
+
+    function fichaHTML(p) {
+      const propia = tieneImagenPropia(p.id);
+      const aviso = avisos.get(p.id);
+      return `
+        <article class="ficha" data-ficha="${p.id}">
+          <div class="ficha-foto" data-soltar="${p.id}">
+            <img src="${imagenDe(p.id)}" alt="${esc(p.nombre)}" width="240" height="240" decoding="async">
+            <span class="ficha-origen" data-propia="${propia ? '1' : '0'}">${propia ? 'Foto propia' : 'Ilustración'}</span>
+          </div>
+          <div class="ficha-datos">
+            <span class="producto-cat">${CAT_NOMBRE.get(p.cat)}</span>
+            <h2 class="ficha-nombre">${esc(p.nombre)}</h2>
+            <p class="ficha-meta"><span class="mono">${bs(p.precio)}</span> · ${esc(p.desc)}</p>
+          </div>
+          <div class="ficha-acciones">
+            <label class="btn btn-linea btn-subir">
+              <input class="solo-lectores" type="file" accept="image/*" data-subir="${p.id}" aria-label="${propia ? 'Cambiar' : 'Subir'} la imagen de ${esc(p.nombre)}">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+              ${propia ? 'Cambiar' : 'Subir imagen'}
+            </label>
+            ${propia ? `<button class="btn-texto" type="button" data-quitar="${p.id}">Quitar foto</button>` : ''}
+          </div>
+          <p class="ficha-aviso" role="status" data-tipo="${aviso ? aviso.tipo : ''}">${aviso ? esc(aviso.texto) : ''}</p>
+        </article>`;
+    }
+
+    function pintar() {
+      const lista = categoria === 'todo' ? PRODUCTOS : PRODUCTOS.filter((p) => p.cat === categoria);
+      cont.innerHTML = lista.map(fichaHTML).join('');
+      const propias = PRODUCTOS.filter((p) => tieneImagenPropia(p.id)).length;
+      contadorEl.textContent = propias === 0
+        ? 'Todos los productos usan su ilustración.'
+        : propias + (propias === 1 ? ' producto usa foto propia.' : ' productos usan foto propia.');
+      quitarTodas.hidden = propias === 0;
+      quitarTodas.dataset.armado = '0';
+      quitarTodas.textContent = 'Quitar todas las fotos';
+    }
+
+    function avisar(id, tipo, texto) {
+      avisos.set(id, { tipo, texto });
+      window.setTimeout(() => {
+        if (avisos.get(id) && avisos.get(id).texto === texto) {
+          avisos.delete(id);
+          const el = cont.querySelector(`[data-ficha="${id}"] .ficha-aviso`);
+          if (el) { el.textContent = ''; el.dataset.tipo = ''; }
+        }
+      }, 5000);
+    }
+
+    async function subir(id, archivo) {
+      const ficha = cont.querySelector(`[data-ficha="${id}"]`);
+      if (ficha) {
+        ficha.setAttribute('aria-busy', 'true');
+        const el = ficha.querySelector('.ficha-aviso');
+        el.dataset.tipo = '';
+        el.textContent = 'Procesando imagen…';
+      }
+      try {
+        const blob = await prepararImagen(archivo);
+        await guardarImagen(id, blob);
+        avisar(id, 'ok', 'Foto guardada (' + Math.max(1, Math.round(blob.size / 1024)) + ' KB).');
+      } catch (e) {
+        avisar(id, 'error', e && e.message ? e.message : 'No se pudo guardar la imagen.');
+      }
+      pintar();
+      const boton = cont.querySelector(`[data-subir="${id}"]`);
+      if (boton) boton.focus();
+    }
+
+    cont.addEventListener('change', (ev) => {
+      const input = ev.target.closest('[data-subir]');
+      if (!input || !input.files || !input.files[0]) return;
+      subir(input.dataset.subir, input.files[0]);
+    });
+
+    cont.addEventListener('click', async (ev) => {
+      const quitar = ev.target.closest('[data-quitar]');
+      if (!quitar) return;
+      const id = quitar.dataset.quitar;
+      try {
+        await borrarImagen(id);
+        avisar(id, 'ok', 'Vuelve a usar la ilustración.');
+      } catch (e) {
+        avisar(id, 'error', 'No se pudo quitar la foto.');
+      }
+      pintar();
+    });
+
+    /* Arrastrar y soltar una imagen sobre la foto de un producto. */
+    cont.addEventListener('dragover', (ev) => {
+      const zona = ev.target.closest('[data-soltar]');
+      if (!zona || !ev.dataTransfer || ![...ev.dataTransfer.types].includes('Files')) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = 'copy';
+      zona.classList.add('soltando');
+    });
+    cont.addEventListener('dragleave', (ev) => {
+      const zona = ev.target.closest('[data-soltar]');
+      if (zona && !zona.contains(ev.relatedTarget)) zona.classList.remove('soltando');
+    });
+    cont.addEventListener('drop', (ev) => {
+      const zona = ev.target.closest('[data-soltar]');
+      if (!zona) return;
+      ev.preventDefault();
+      zona.classList.remove('soltando');
+      const archivo = ev.dataTransfer && ev.dataTransfer.files[0];
+      if (archivo) subir(zona.dataset.soltar, archivo);
+    });
+    /* Evita que soltar fuera de una ficha abra la imagen en la pestaña. */
+    window.addEventListener('dragover', (ev) => ev.preventDefault());
+    window.addEventListener('drop', (ev) => ev.preventDefault());
+
+    contFiltros.addEventListener('click', (ev) => {
+      const chip = ev.target.closest('[data-filtro-cat]');
+      if (!chip) return;
+      categoria = chip.dataset.filtroCat;
+      pintarFiltros();
+      pintar();
+    });
+
+    quitarTodas.addEventListener('click', async () => {
+      if (quitarTodas.dataset.armado !== '1') {
+        quitarTodas.dataset.armado = '1';
+        quitarTodas.textContent = '¿Quitar todas las fotos?';
+        return;
+      }
+      try {
+        await borrarTodasLasImagenes();
+      } catch (e) {
+        /* se vuelve a pintar con lo que haya */
+      }
+      pintar();
+    });
+
+    pintarFiltros();
+    cargarImagenes().then(pintar);
+    escucharCambioImagenes(pintar);
+  }
+
   /* ---------- arranque ---------- */
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -927,5 +1225,6 @@
     else if (pagina === 'ticket') iniciarTicket();
     else if (pagina === 'ventas') iniciarVentas();
     else if (pagina === 'reportes') iniciarReportes();
+    else if (pagina === 'productos') iniciarProductos();
   });
 })();

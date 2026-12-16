@@ -414,8 +414,34 @@ b, strong { font-weight: 650; }
 }
 .producto:active { transform: translateY(1px); box-shadow: none; }
 
+/* Texto a la izquierda y miniatura cuadrada a la derecha: la imagen no suma
+   alto a la ficha (cabe junto a categoría + nombre + descripción). */
+.producto-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.producto-textos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.producto-img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-xs);
+  background: var(--papel-hondo);
+}
+
 .producto-nombre {
-  padding-right: 30px;
   font-size: 15.5px;
   font-weight: 650;
   line-height: 1.2;
@@ -461,8 +487,9 @@ b, strong { font-weight: 650; }
 
 .producto-qty {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 7px;
+  right: 7px;
+  z-index: 1;
   min-width: 22px;
   height: 20px;
   padding: 0 6px;
@@ -1863,6 +1890,132 @@ b, strong { font-weight: 650; }
   max-width: 70ch;
 }
 
+/* ---------- productos: imágenes ---------- */
+
+.cabecera-acciones {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.contador-fotos {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--gris);
+}
+
+.filtro-cat { margin-bottom: 18px; }
+
+.fichas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(214px, 1fr));
+  gap: 14px;
+}
+
+.ficha {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px 8px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.ficha-foto {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-xs);
+  background: var(--papel-hondo);
+}
+
+.ficha-foto img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity .15s ease;
+}
+
+.ficha[aria-busy="true"] .ficha-foto img { opacity: .35; }
+
+.ficha-foto.soltando { outline: 2px dashed var(--sello); outline-offset: -8px; }
+.ficha-foto.soltando::after {
+  content: "Suelta la imagen";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 253, 248, .86);
+  color: var(--sello);
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.ficha-origen {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 7px;
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-xs);
+  background: var(--panel);
+  color: var(--gris);
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1.1;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.ficha-origen[data-propia="1"] { color: var(--sello); border-color: var(--sello); }
+
+.ficha-nombre {
+  margin-top: 5px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.ficha-meta {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--gris);
+}
+
+.ficha-meta .mono { color: var(--tinta); font-weight: 600; }
+
+.ficha-acciones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dotted var(--linea);
+}
+
+.btn-subir { flex: 1; min-height: 44px; padding: 0 14px; font-size: 15px; cursor: pointer; }
+.btn-subir:focus-within { outline: 2px solid var(--sello); outline-offset: 2px; }
+
+.ficha-aviso {
+  min-height: 17px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--gris);
+}
+
+.ficha-aviso[data-tipo="ok"] { color: var(--verde); }
+.ficha-aviso[data-tipo="error"] { color: var(--ambar); }
+
 /* ---------- responsive ---------- */
 
 @media (max-height: 780px) and (min-width: 1024px) {
@@ -1915,9 +2068,10 @@ b, strong { font-weight: 650; }
     min-height: calc(100dvh - var(--top-alto) - 64px);
   }
 
+  /* Aquí el menú se desplaza con la página: la fila crece si el nombre ocupa dos líneas. */
   .productos {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-rows: 150px;
+    grid-auto-rows: minmax(150px, auto);
     overflow: visible;
   }
 
@@ -2098,8 +2252,17 @@ b, strong { font-weight: 650; }
   .navbar a .ico { display: none; }
 }
 
+/* Cuatro destinos visibles en un teléfono de 360–420 px sin desplazar la barra. */
+@media (max-width: 420px) {
+  .top { gap: 6px; padding: 0 10px; }
+  .navbar { margin-left: 0; gap: 0; }
+  .navbar a { padding: 0 7px; font-size: 13px; letter-spacing: .05em; }
+}
+
 @media (max-width: 639px) {
-  .productos { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 150px; }
+  .productos { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(150px, auto); }
+  .producto-cuerpo { column-gap: 8px; }
+  .producto-img { width: 44px; height: 44px; }
   .menu-cab .chips {
     flex-wrap: nowrap;
     overflow-x: auto;

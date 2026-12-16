@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productos · StopBurger</title>
+  <meta name="description" content="Imágenes de los productos de StopBurger: sube una foto para cada producto del menú.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20' fill='%23D92B1F'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='bold' font-size='24' fill='white' text-anchor='middle'%3ESB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="productos">
+  <div data-navbar></div>
+
+  <main class="pagina">
+    <div class="cabecera">
+      <div>
+        <h1 class="titulo">Productos</h1>
+        <p class="subtitulo">Sube una foto para cada producto: toca “Subir imagen” o arrastra el archivo sobre la imagen. Se recorta en cuadrado y aparece en el menú de Vender.</p>
+      </div>
+      <div class="cabecera-acciones">
+        <p class="contador-fotos" id="contador-fotos" role="status"></p>
+        <button class="btn-texto" id="quitar-todas" type="button" hidden>Quitar todas las fotos</button>
+      </div>
+    </div>
+
+    <div class="chips filtro-cat" id="filtro-cat" role="group" aria-label="Categorías"></div>
+
+    <section class="fichas" id="fichas" aria-label="Imágenes de productos"></section>
+
+    <p class="nota-demo">Las fotos se guardan en este navegador, igual que las ventas. Sin foto propia, cada producto muestra su ilustración.</p>
+  </main>
+
+  <script src="js/navbar.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

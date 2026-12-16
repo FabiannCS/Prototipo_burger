@@ -17,13 +17,19 @@
       href: 'reportes.html',
       label: 'Reportes',
       icono: '<path d="M4 20h16M7 20v-6M12 20V6M17 20v-9"/>'
+    },
+    {
+      href: 'productos.html',
+      label: 'Productos',
+      icono: '<rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>'
     }
   ];
 
   const ACTIVO = {
     pos: 'index.html',
     ventas: 'ventas.html',
-    reportes: 'reportes.html'
+    reportes: 'reportes.html',
+    productos: 'productos.html'
   }[document.body.dataset.page];
 
   const host = document.querySelector('[data-navbar]');
