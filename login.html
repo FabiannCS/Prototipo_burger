@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ingresar · StopBurger</title>
+  <meta name="description" content="Ingreso al punto de venta de StopBurger.">
+  <meta name="theme-color" content="#D92B1F">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20' fill='%23D92B1F'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='bold' font-size='24' fill='white' text-anchor='middle'%3ESB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="login">
+  <header class="top no-print">
+    <span class="logo" aria-hidden="true">SB</span>
+    <span class="marca">STOPBURGER</span>
+  </header>
+
+  <main class="login-pagina">
+    <section class="login-caja" aria-labelledby="login-titulo">
+      <header class="login-cab">
+        <p class="login-sobre">Punto de venta · Caja 1</p>
+        <h1 class="login-titulo" id="login-titulo">Ingresar</h1>
+      </header>
+
+      <form class="login-form" id="form-login" novalidate>
+        <label class="campo">
+          <span>Usuario</span>
+          <input name="usuario" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60" required>
+        </label>
+        <label class="campo">
+          <span>Contraseña</span>
+          <input name="clave" type="password" autocomplete="current-password" maxlength="72" required>
+        </label>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+        <button class="btn btn-accion login-entrar" id="login-entrar" type="submit">Ingresar</button>
+      </form>
+
+      <p class="login-ayuda">¿Olvidaste tu contraseña? Pídele al administrador que la cambie.</p>
+    </section>
+  </main>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

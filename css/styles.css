@@ -1208,6 +1208,149 @@ b, strong { font-weight: 650; }
 
 .pie a { color: var(--gris); }
 
+/* ---------- sesión, ingreso y avisos del servidor ---------- */
+
+.top-sesion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+
+.top-meta + .top-sesion {
+  padding-left: 16px;
+  border-left: 1px solid rgba(255, 255, 255, .4);
+}
+
+.top-sesion[hidden] { display: none; }
+
+.top-usuario {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-salir {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: var(--radio);
+  background: transparent;
+  color: #fff;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.top-salir:hover { background: rgba(0, 0, 0, .14); border-color: #fff; }
+.top-salir .ico { width: 18px; height: 18px; stroke: currentColor; }
+
+/* Con la sesión a la derecha, la barra se aligera por etapas: primero el reloj
+   (el panel de la orden ya muestra la hora), luego el nombre y la marca. */
+@media (max-width: 1180px) {
+  .top-meta { display: none; }
+  .top-sesion { margin-left: auto; }
+  .top-meta + .top-sesion { padding-left: 0; border-left: 0; }
+}
+
+@media (max-width: 1000px) {
+  .top-usuario { display: none; }
+}
+
+@media (max-width: 900px) {
+  body:not([data-page="login"]) .top .marca { display: none; }
+}
+
+@media (max-width: 600px) {
+  .top-salir { padding: 0 9px; }
+  .top-salir span { display: none; }
+}
+
+.aviso-global {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 60;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--ambar-borde);
+  border-radius: var(--radio);
+  background: var(--ambar-fondo);
+  color: var(--ambar);
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: var(--sombra-2);
+}
+
+.aviso-global span { flex: 1; }
+.aviso-global .btn { min-height: 38px; padding: 0 14px; font-size: 14px; flex: none; }
+
+body[data-page="login"] { min-height: 100dvh; }
+
+.login-pagina {
+  min-height: calc(100dvh - var(--top-alto));
+  display: grid;
+  place-items: center;
+  padding: 32px 18px 48px;
+}
+
+.login-caja {
+  width: min(400px, 100%);
+  padding: 26px 26px 22px;
+  border: 1px solid var(--tinta);
+  border-radius: var(--radio);
+  background: var(--panel);
+  box-shadow: var(--sombra-2);
+}
+
+.login-cab {
+  margin-bottom: 20px;
+  padding-bottom: 14px;
+  border-bottom: 2px dashed var(--linea);
+}
+
+.login-sobre {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--gris);
+}
+
+.login-titulo {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+.login-form { display: flex; flex-direction: column; gap: 14px; }
+.login-entrar { min-height: 52px; font-size: 19px; margin-top: 4px; }
+
+.login-ayuda {
+  margin: 16px 0 0;
+  font-size: 13px;
+  color: var(--gris);
+}
+
 /* ---------- impresión 80 mm ---------- */
 
 @media print {

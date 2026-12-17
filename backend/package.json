@@ -1,0 +1,21 @@
+{
+  "name": "stopburger-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API de StopBurger: usuarios, productos, fotos y ventas sobre PostgreSQL.",
+  "main": "src/servidor.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/servidor.js",
+    "dev": "node --watch src/servidor.js",
+    "usuario": "node src/usuarios-cli.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1"
+  }
+}

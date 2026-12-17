@@ -1,11 +1,11 @@
-/* StopBurger — datos, carrito y render. Sin dependencias. */
+/* StopBurger — datos, carrito y render. Sin dependencias.
+   Productos, fotos, ventas y usuarios viven en el servidor (backend/, API en /api).
+   En el navegador solo queda la orden en curso (borrador), para no perderla al recargar. */
 (() => {
   'use strict';
 
-  const CLAVE = 'stopburger_v1';
   const BORRADOR = 'stopburger_borrador_v1';
-  const CATALOGO = 'stopburger_productos_v1';
-  const MINUTO = 60000;
+  const CANAL = 'stopburger_cambios';
 
   const CATEGORIAS = [
     { id: 'todo', nombre: 'Todo' },
@@ -16,27 +16,8 @@
     { id: 'postres', nombre: 'Postres' }
   ];
 
-  /* Menú de fábrica. Los productos que crea el usuario se guardan aparte
-     (CATALOGO, en este navegador) y se suman a su categoría. */
-  const PRODUCTOS_BASE = [
-    { id: 'combo-stop', nombre: 'Combo Stop', cat: 'combos', precio: 45, desc: 'Clásica + papas + refresco' },
-    { id: 'combo-doble', nombre: 'Combo Doble', cat: 'combos', precio: 55, desc: 'Doble carne + papas + refresco' },
-    { id: 'combo-pollo', nombre: 'Combo Pollo', cat: 'combos', precio: 42, desc: 'Pollo crispy + papas + refresco' },
-    { id: 'clasica', nombre: 'Clásica', cat: 'hamburguesas', precio: 25, desc: 'Carne, queso, lechuga, tomate' },
-    { id: 'doble-queso', nombre: 'Doble Queso', cat: 'hamburguesas', precio: 32, desc: 'Dos carnes, doble cheddar' },
-    { id: 'bacon-bbq', nombre: 'Bacon BBQ', cat: 'hamburguesas', precio: 35, desc: 'Bacon, salsa BBQ, cebolla' },
-    { id: 'veggie', nombre: 'Veggie', cat: 'hamburguesas', precio: 28, desc: 'Medallón de garbanzo' },
-    { id: 'papas-fritas', nombre: 'Papas Fritas', cat: 'acompanamientos', precio: 12, desc: 'Porción regular' },
-    { id: 'papas-queso', nombre: 'Papas con Queso', cat: 'acompanamientos', precio: 18, desc: 'Cheddar fundido' },
-    { id: 'aros-cebolla', nombre: 'Aros de Cebolla', cat: 'acompanamientos', precio: 15, desc: '8 unidades' },
-    { id: 'nuggets', nombre: 'Nuggets x6', cat: 'acompanamientos', precio: 20, desc: 'Con salsa a elección' },
-    { id: 'refresco', nombre: 'Refresco 500 ml', cat: 'bebidas', precio: 10, desc: 'Cola, naranja o lima' },
-    { id: 'agua', nombre: 'Agua', cat: 'bebidas', precio: 6, desc: 'Botella 600 ml' },
-    { id: 'limonada', nombre: 'Limonada', cat: 'bebidas', precio: 12, desc: 'Vaso 400 ml' },
-    { id: 'sundae', nombre: 'Sundae', cat: 'postres', precio: 12, desc: 'Chocolate o fresa' },
-    { id: 'brownie', nombre: 'Brownie', cat: 'postres', precio: 15, desc: 'Con nuez' }
-  ];
-
+  /* Catálogo cargado del servidor: menú de fábrica (16 productos) + los creados
+     por el administrador (propio: true), agrupados por categoría. */
   const PRODUCTOS = [];
   const POR_ID = new Map();
   const CAT_NOMBRE = new Map(CATEGORIAS.map((c) => [c.id, c.nombre]));
@@ -52,7 +33,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  /* ---------- almacenamiento ---------- */
+  /* ---------- almacenamiento local (solo la orden en curso) ---------- */
 
   function leer(clave, alterno) {
     try {
@@ -67,21 +48,81 @@
     try { localStorage.setItem(clave, JSON.stringify(valor)); } catch (e) { /* sin almacenamiento */ }
   }
 
-  function cargarEstado() {
-    const guardado = leer(CLAVE, null);
-    if (!guardado || !Array.isArray(guardado.ventas)) {
-      const inicial = sembrar();
-      escribir(CLAVE, inicial);
-      return inicial;
+  /* ---------- servidor ---------- */
+
+  let SESION = null;
+  const esAdmin = () => !!SESION && SESION.rol === 'admin';
+
+  function irAlLogin() {
+    const actual = location.pathname.split('/').pop() + location.search;
+    const volver = actual && !/^login\.html/.test(actual) ? '?volver=' + encodeURIComponent(actual) : '';
+    location.replace('login.html' + volver);
+  }
+
+  /* fetch a /api con la cookie de sesión. Devuelve el JSON o lanza un Error con
+     el mensaje del servidor (error.estado = código HTTP). */
+  async function api(ruta, { metodo = 'GET', json, cuerpo, tipo, sinRedirigir = false } = {}) {
+    const init = { method: metodo, headers: { Accept: 'application/json' }, credentials: 'same-origin' };
+    if (json !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(json);
+    } else if (cuerpo !== undefined) {
+      init.headers['Content-Type'] = tipo || 'application/octet-stream';
+      init.body = cuerpo;
     }
-    return guardado;
+    let res;
+    try {
+      res = await fetch('api/' + ruta, init);
+    } catch (e) {
+      throw new Error('Sin conexión con el servidor. Revisa la red e intenta de nuevo.');
+    }
+    if (res.status === 401 && !sinRedirigir) {
+      irAlLogin();
+      const error = new Error('Tu sesión terminó. Vuelve a ingresar.');
+      error.estado = 401;
+      throw error;
+    }
+    if (res.status === 204) return null;
+    const datos = await res.json().catch(() => null);
+    if (!res.ok) {
+      const error = new Error((datos && datos.error) || 'El servidor respondió con un error (' + res.status + ').');
+      error.estado = res.status;
+      throw error;
+    }
+    return datos;
   }
 
-  function guardarEstado(estado) {
-    escribir(CLAVE, estado);
+  /* Aviso fijo arriba de la página cuando falla la carga (sin servidor, sin red). */
+  function avisoGlobal(mensaje) {
+    let caja = document.getElementById('aviso-global');
+    if (!caja) {
+      caja = document.createElement('div');
+      caja.id = 'aviso-global';
+      caja.className = 'aviso-global no-print';
+      caja.setAttribute('role', 'alert');
+      document.body.appendChild(caja);
+    }
+    caja.innerHTML = `<span>${esc(mensaje)}</span><button type="button" class="btn btn-linea">Reintentar</button>`;
+    caja.querySelector('button').addEventListener('click', () => location.reload());
   }
 
-  /* ---------- catálogo: productos creados por el usuario ---------- */
+  async function cargarSesion() {
+    const r = await api('auth/sesion');
+    SESION = r.usuario;
+    document.body.dataset.rol = SESION.rol;
+    const caja = document.querySelector('[data-sesion]');
+    if (!caja) return;
+    caja.querySelector('[data-sesion-nombre]').textContent = SESION.nombre;
+    caja.querySelector('[data-salir]').setAttribute('aria-label', 'Cerrar la sesión de ' + SESION.nombre);
+    caja.hidden = false;
+    caja.querySelector('[data-salir]').addEventListener('click', async () => {
+      try { await api('auth/salir', { metodo: 'POST', json: {}, sinRedirigir: true }); } catch (e) { /* sale igual */ }
+      escribir(BORRADOR, []);
+      location.replace('login.html');
+    });
+  }
+
+  /* ---------- catálogo ---------- */
 
   const NOMBRE_MAX = 40;
   const DESC_MAX = 60;
@@ -89,30 +130,16 @@
   const CATS_PRODUCTO = CATEGORIAS.filter((c) => c.id !== 'todo');
   const normalizar = (t) => String(t || '').trim().replace(/\s+/g, ' ');
 
-  function leerPropios() {
-    const lista = leer(CATALOGO, []);
-    return (Array.isArray(lista) ? lista : []).filter((p) =>
-      p && typeof p.id === 'string' && typeof p.nombre === 'string' &&
-      CAT_NOMBRE.has(p.cat) && p.cat !== 'todo' && Number.isFinite(p.precio) && p.precio > 0);
-  }
-
-  /* Rearma PRODUCTOS y POR_ID: menú de fábrica + propios, agrupados por categoría. */
-  function cargarCatalogo() {
-    const propios = leerPropios().map((p) => ({ id: p.id, nombre: p.nombre, cat: p.cat, precio: p.precio, desc: p.desc || '', propio: true }));
+  /* Rearma PRODUCTOS y POR_ID con lo que tiene el servidor, agrupado por categoría. */
+  async function cargarCatalogo() {
+    const lista = await api('productos');
     PRODUCTOS.length = 0;
-    CATS_PRODUCTO.forEach((c) => {
-      PRODUCTOS.push(...PRODUCTOS_BASE.filter((p) => p.cat === c.id), ...propios.filter((p) => p.cat === c.id));
-    });
+    CATS_PRODUCTO.forEach((c) => PRODUCTOS.push(...lista.filter((p) => p.cat === c.id)));
     POR_ID.clear();
     PRODUCTOS.forEach((p) => POR_ID.set(p.id, p));
   }
 
-  function guardarPropios() {
-    escribir(CATALOGO, PRODUCTOS.filter((p) => p.propio).map(({ id, nombre, cat, precio, desc }) => ({ id, nombre, cat, precio, desc })));
-    cargarCatalogo();
-  }
-
-  /* Devuelve los datos limpios o lanza un Error con un mensaje para el usuario. */
+  /* Validación inmediata en el formulario; el servidor vuelve a validar al guardar. */
   function validarProducto(datos, idActual) {
     const nombre = normalizar(datos.nombre);
     const desc = normalizar(datos.desc);
@@ -131,142 +158,98 @@
     return { nombre, cat: datos.cat, precio, desc };
   }
 
-  function crearProducto(datos) {
-    const limpio = validarProducto(datos);
-    const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    PRODUCTOS.push({ id, ...limpio, propio: true });
-    guardarPropios();
-    return POR_ID.get(id);
+  async function crearProducto(datos) {
+    const nuevo = await api('productos', { metodo: 'POST', json: validarProducto(datos) });
+    await cargarCatalogo();
+    avisarCambio();
+    return POR_ID.get(nuevo.id) || nuevo;
   }
 
-  function editarProducto(id, datos) {
+  async function editarProducto(id, datos) {
     const actual = POR_ID.get(id);
     if (!actual || !actual.propio) throw new Error('Solo se pueden editar los productos creados aquí.');
-    Object.assign(actual, validarProducto(datos, id));
-    guardarPropios();
+    await api('productos/' + encodeURIComponent(id), { metodo: 'PUT', json: validarProducto(datos, id) });
+    await cargarCatalogo();
+    avisarCambio();
     return POR_ID.get(id);
   }
 
-  function eliminarProducto(id) {
+  async function eliminarProducto(id) {
     const actual = POR_ID.get(id);
     if (!actual || !actual.propio) return;
-    PRODUCTOS.splice(PRODUCTOS.indexOf(actual), 1);
-    guardarPropios();
+    await api('productos/' + encodeURIComponent(id), { metodo: 'DELETE' });
+    await cargarCatalogo();
+    avisarCambio();
   }
 
-  /* Otra pestaña cambió el catálogo (localStorage avisa solo a las demás pestañas). */
-  function escucharCambioCatalogo(alCambiar) {
-    window.addEventListener('storage', (ev) => {
-      if (ev.key !== CATALOGO && ev.key !== null) return;
-      cargarCatalogo();
-      alCambiar();
+  /* Otras pestañas de este navegador se enteran al instante; otros equipos,
+     al volver a la pestaña (como mucho cada 30 s) o al recargar. */
+  let canalCambios = null;
+  function canal() {
+    if (!canalCambios && 'BroadcastChannel' in window) canalCambios = new BroadcastChannel(CANAL);
+    return canalCambios;
+  }
+
+  function avisarCambio() {
+    const c = canal();
+    if (c) c.postMessage('catalogo');
+  }
+
+  function escucharCambios(alCambiar) {
+    const recargar = () => cargarCatalogo().then(alCambiar).catch(() => { /* se reintenta luego */ });
+    const c = canal();
+    if (c) c.onmessage = recargar;
+    let ultima = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || Date.now() - ultima < 30000) return;
+      ultima = Date.now();
+      recargar();
     });
   }
 
-  cargarCatalogo();
-
   /* ---------- imágenes de productos ----------
      Cada producto trae una ilustración en assets/img/productos/<id>.svg.
-     Las fotos que sube el usuario se recortan en cuadrado, se comprimen y se
-     guardan en IndexedDB (en este navegador, igual que las ventas). */
+     Las fotos que sube el administrador se recortan en cuadrado y se comprimen
+     en el navegador, y se guardan en el servidor. */
 
   const IMG_BASE = 'assets/img/productos/';
-  const IMG_DB = 'stopburger_imagenes';
-  const IMG_ALMACEN = 'imagenes';
   const IMG_LADO = 480;
   const IMG_MAX_BYTES = 15 * 1024 * 1024;
-  const CANAL_IMAGENES = 'stopburger_imagenes';
-  const urlsPropias = new Map();
 
   /* Los productos creados usan una ilustración genérica de su categoría. */
   const imagenPorDefecto = (id) => {
     const p = POR_ID.get(id);
     return IMG_BASE + (p && p.propio ? 'nuevo-' + p.cat : id) + '.svg';
   };
-  const imagenDe = (id) => urlsPropias.get(id) || imagenPorDefecto(id);
-  const tieneImagenPropia = (id) => urlsPropias.has(id);
-
-  function abrirImagenes() {
-    return new Promise((resolver, rechazar) => {
-      if (!('indexedDB' in window)) { rechazar(new Error('Este navegador no guarda imágenes.')); return; }
-      const pedido = indexedDB.open(IMG_DB, 1);
-      pedido.onupgradeneeded = () => pedido.result.createObjectStore(IMG_ALMACEN, { keyPath: 'id' });
-      pedido.onsuccess = () => resolver(pedido.result);
-      pedido.onerror = () => rechazar(pedido.error);
-      pedido.onblocked = () => rechazar(new Error('Cierra otras pestañas de StopBurger e intenta de nuevo.'));
-    });
-  }
-
-  async function operarImagenes(modo, accion) {
-    const db = await abrirImagenes();
-    try {
-      return await new Promise((resolver, rechazar) => {
-        const tx = db.transaction(IMG_ALMACEN, modo);
-        const pedido = accion(tx.objectStore(IMG_ALMACEN));
-        tx.oncomplete = () => resolver(pedido ? pedido.result : undefined);
-        tx.onerror = () => rechazar(tx.error);
-        tx.onabort = () => rechazar(tx.error || new Error('No se pudo guardar la imagen.'));
-      });
-    } finally {
-      db.close();
-    }
-  }
-
-  function soltarUrl(id) {
-    const previa = urlsPropias.get(id);
-    if (previa) URL.revokeObjectURL(previa);
-    urlsPropias.delete(id);
-  }
-
-  async function cargarImagenes() {
-    [...urlsPropias.keys()].forEach(soltarUrl);
-    try {
-      const lectura = operarImagenes('readonly', (a) => a.getAll());
-      const limite = new Promise((resolver) => window.setTimeout(() => resolver([]), 1500));
-      const registros = await Promise.race([lectura, limite]);
-      (registros || []).forEach((r) => {
-        if (r && r.id && r.blob) urlsPropias.set(r.id, URL.createObjectURL(r.blob));
-      });
-    } catch (e) {
-      /* sin IndexedDB: se muestran las ilustraciones */
-    }
-  }
-
-  /* Un solo canal por página: así una pestaña no recibe su propio aviso,
-     pero el POS abierto en otra pestaña se entera de las fotos nuevas. */
-  let canalImagenes = null;
-  function canal() {
-    if (!canalImagenes && 'BroadcastChannel' in window) canalImagenes = new BroadcastChannel(CANAL_IMAGENES);
-    return canalImagenes;
-  }
-
-  function avisarCambioImagenes() {
-    const c = canal();
-    if (c) c.postMessage('cambio');
-  }
-
-  function escucharCambioImagenes(alCambiar) {
-    const c = canal();
-    if (c) c.onmessage = () => cargarImagenes().then(alCambiar);
-  }
+  const imagenDe = (id) => {
+    const p = POR_ID.get(id);
+    return (p && p.imagen) || imagenPorDefecto(id);
+  };
+  const tieneImagenPropia = (id) => {
+    const p = POR_ID.get(id);
+    return !!(p && p.imagen);
+  };
 
   async function guardarImagen(id, blob) {
-    await operarImagenes('readwrite', (a) => a.put({ id, blob, fecha: new Date().toISOString() }));
-    soltarUrl(id);
-    urlsPropias.set(id, URL.createObjectURL(blob));
-    avisarCambioImagenes();
+    const p = await api('productos/' + encodeURIComponent(id) + '/imagen', {
+      metodo: 'PUT', cuerpo: blob, tipo: blob.type || 'image/webp'
+    });
+    const actual = POR_ID.get(id);
+    if (actual) actual.imagen = p.imagen;
+    avisarCambio();
   }
 
   async function borrarImagen(id) {
-    await operarImagenes('readwrite', (a) => a.delete(id));
-    soltarUrl(id);
-    avisarCambioImagenes();
+    await api('productos/' + encodeURIComponent(id) + '/imagen', { metodo: 'DELETE' });
+    const actual = POR_ID.get(id);
+    if (actual) actual.imagen = null;
+    avisarCambio();
   }
 
   async function borrarTodasLasImagenes() {
-    await operarImagenes('readwrite', (a) => a.clear());
-    [...urlsPropias.keys()].forEach(soltarUrl);
-    avisarCambioImagenes();
+    await api('imagenes', { metodo: 'DELETE' });
+    PRODUCTOS.forEach((p) => { p.imagen = null; });
+    avisarCambio();
   }
 
   function leerComoImagen(archivo) {
@@ -316,95 +299,51 @@
     return claveDia(valor) === claveDia(new Date());
   }
 
-  function inicioVentana7() {
+  function inicioHoy() {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  function inicioVentana7() {
+    const d = inicioHoy();
     d.setDate(d.getDate() - 6);
     return d;
   }
 
   const enVentana7 = (valor) => new Date(valor) >= inicioVentana7();
 
-  /* ---------- siembra demo ---------- */
-
-  function sembrar() {
-    const plantillas = [
-      { items: [['combo-stop', 1], ['refresco', 1]], tipo: 'llevar', pago: 'efectivo', recibido: 60 },
-      { items: [['clasica', 2], ['papas-fritas', 1], ['limonada', 2]], tipo: 'mesa', mesa: 2, pago: 'efectivo', recibido: 100 },
-      { items: [['combo-doble', 1], ['sundae', 1]], tipo: 'llevar', pago: 'tarjeta' },
-      { items: [['bacon-bbq', 1], ['papas-queso', 1], ['agua', 1]], tipo: 'llevar', pago: 'qr' },
-      { items: [['combo-pollo', 1], ['brownie', 1]], tipo: 'domicilio', pago: 'efectivo', recibido: 100 },
-      { items: [['doble-queso', 2], ['aros-cebolla', 1], ['refresco', 2]], tipo: 'mesa', mesa: 5, pago: 'efectivo', recibido: 100 },
-      { items: [['veggie', 1], ['papas-fritas', 1], ['limonada', 1]], tipo: 'llevar', pago: 'tarjeta' },
-      { items: [['nuggets', 2], ['refresco', 2]], tipo: 'llevar', pago: 'efectivo', recibido: 100 },
-      { items: [['combo-stop', 2]], tipo: 'mesa', mesa: 7, pago: 'efectivo', recibido: 100 },
-      { items: [['clasica', 1], ['brownie', 1]], tipo: 'llevar', pago: 'qr' },
-      { items: [['combo-doble', 1], ['papas-queso', 1], ['limonada', 1]], tipo: 'mesa', mesa: 3, pago: 'efectivo', recibido: 100 },
-      { items: [['bacon-bbq', 1], ['aros-cebolla', 1], ['agua', 1]], tipo: 'llevar', pago: 'efectivo', recibido: 60 },
-      { items: [['combo-pollo', 1], ['refresco', 1]], tipo: 'llevar', pago: 'tarjeta' },
-      { items: [['doble-queso', 1], ['papas-fritas', 1], ['limonada', 1]], tipo: 'domicilio', pago: 'efectivo', recibido: 60 }
-    ];
-    const dias = [6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0];
-    const horas = [[12, 5], [18, 40], [13, 10], [19, 15], [12, 30], [20, 5], [13, 45], [18, 20], [14, 5], [19, 40], [12, 15], [20, 30], [13, 25], [18, 50]];
-    const base = new Date();
-    base.setHours(0, 0, 0, 0);
-
-    const ventas = [];
-    let folio = 1001;
-
-    plantillas.forEach((p, i) => {
-      const f = new Date(base);
-      f.setDate(f.getDate() - dias[i]);
-      if (dias[i] === 0) {
-        f.setTime(Date.now() - (i === plantillas.length - 1 ? 25 : 90) * MINUTO);
-      } else {
-        f.setHours(horas[i][0], horas[i][1], 0, 0);
-      }
-      const items = p.items.map(([id, qty]) => {
-        const prod = POR_ID.get(id);
-        return { id, nombre: prod.nombre, precio: prod.precio, qty };
-      });
-      const total = items.reduce((s, l) => s + l.precio * l.qty, 0);
-      const recibido = p.pago === 'efectivo' ? Math.max(p.recibido || total, total) : total;
-      ventas.push({
-        folio: folio++,
-        fecha: f.toISOString(),
-        tipo: p.tipo,
-        mesa: p.mesa || null,
-        direccion: p.tipo === 'domicilio' ? 'Av. Principal 123, Zona Central' : '',
-        items,
-        total,
-        pago: p.pago,
-        recibido,
-        cambio: p.pago === 'efectivo' ? recibido - total : 0
-      });
-    });
-
-    return { siguienteFolio: folio, ventas };
-  }
-
   /* ---------- ventas ---------- */
 
-  function registrarVenta(estado, datos) {
-    const folio = estado.siguienteFolio++;
-    const venta = {
-      folio,
-      fecha: new Date().toISOString(),
-      tipo: datos.tipo,
-      mesa: datos.tipo === 'mesa' ? datos.mesa : null,
-      direccion: datos.tipo === 'domicilio' ? datos.direccion.trim() : '',
-      items: datos.items.map((l) => {
-        const p = POR_ID.get(l.id);
-        return { id: l.id, nombre: p.nombre, precio: p.precio, qty: l.qty };
-      }),
-      total: datos.total,
-      pago: datos.pago,
-      recibido: datos.recibido,
-      cambio: datos.cambio
-    };
-    estado.ventas.push(venta);
-    guardarEstado(estado);
-    return venta;
+  /* Ventas desde una fecha (o todas), más recientes primero. */
+  function pedirVentas(desde) {
+    return api('ventas' + (desde ? '?desde=' + encodeURIComponent(desde.toISOString()) : ''));
+  }
+
+  /* "Reiniciar datos demo": solo el administrador; borra las ventas y carga las de ejemplo. */
+  function iniciarReinicio() {
+    const reiniciar = document.getElementById('reiniciar');
+    if (!reiniciar) return;
+    if (!esAdmin()) { reiniciar.hidden = true; return; }
+    reiniciar.addEventListener('click', async () => {
+      if (reiniciar.dataset.armado !== '1') {
+        reiniciar.dataset.armado = '1';
+        reiniciar.textContent = '¿Reiniciar datos demo? Borra todas las ventas';
+        return;
+      }
+      reiniciar.disabled = true;
+      reiniciar.textContent = 'Reiniciando…';
+      try {
+        await api('demo/reiniciar', { metodo: 'POST', json: {} });
+        escribir(BORRADOR, []);
+        location.reload();
+      } catch (e) {
+        reiniciar.disabled = false;
+        reiniciar.dataset.armado = '0';
+        reiniciar.textContent = 'Reiniciar datos demo';
+        avisoGlobal(e.message);
+      }
+    });
   }
 
   function filtrar(ventas, filtro) {
@@ -486,7 +425,6 @@
   /* ---------- POS ---------- */
 
   function iniciarPOS() {
-    const estado = cargarEstado();
     const $ = (s) => document.querySelector(s);
     const contCategorias = $('#categorias');
     const contProductos = $('#productos');
@@ -508,6 +446,13 @@
     let recibido = '';
     let aviso = '';
     let vaciarArmado = 0;
+    /* Mientras se registra la venta no se puede cobrar otra vez. La clave evita
+       duplicarla si se reintenta tras un corte de red; cambia si cambia la orden. */
+    let enviando = false;
+    let claveVenta = null;
+    const nuevaClave = () => (window.crypto && crypto.randomUUID
+      ? crypto.randomUUID()
+      : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
 
     function totalCarrito() {
       return carrito.reduce((s, l) => s + POR_ID.get(l.id).precio * l.qty, 0);
@@ -581,6 +526,7 @@
 
     function renderCarrito() {
       const vacio = carrito.length === 0;
+      claveVenta = null;
       contCarrito.hidden = vacio;
       contVacio.hidden = !vacio;
       contCarrito.innerHTML = carrito.map((l) => {
@@ -686,8 +632,8 @@
         `<button type="button" class="rapido" data-rapido="${x}" aria-label="${i === 0 ? 'Monto exacto' : 'Recibido'} ${bs(x)}">${i === 0 ? '<span class="rapido-etq">Exacto</span> ' : ''}<span class="rapido-monto">${bs(x)}</span></button>`
       ).join('');
       const btn = $('#confirmar');
-      btn.innerHTML = 'COBRAR <span class="importe">' + bs(total) + '</span>';
-      btn.disabled = carrito.length === 0 || (metodo === 'efectivo' && n < total);
+      btn.innerHTML = enviando ? 'REGISTRANDO…' : 'COBRAR <span class="importe">' + bs(total) + '</span>';
+      btn.disabled = enviando || carrito.length === 0 || (metodo === 'efectivo' && n < total);
       $('#aviso-pago').textContent = aviso;
       $('#aviso-pago').hidden = !aviso;
     }
@@ -713,7 +659,8 @@
       renderPago();
     }
 
-    function confirmarVenta() {
+    async function confirmarVenta() {
+      if (enviando) return;
       const total = totalCarrito();
       const n = Number(recibido || 0);
       if (!carrito.length) return;
@@ -728,16 +675,42 @@
         document.querySelector('#direccion')?.focus();
         return;
       }
-      const venta = registrarVenta(estado, {
-        tipo,
-        mesa,
-        direccion,
-        items: carrito,
-        total,
-        pago: metodo,
-        recibido: metodo === 'efectivo' ? n : total,
-        cambio: metodo === 'efectivo' ? n - total : 0
-      });
+      /* El servidor pone los precios, calcula total y cambio y asigna el folio. */
+      if (!claveVenta) claveVenta = nuevaClave();
+      enviando = true;
+      aviso = '';
+      renderPago();
+      let venta;
+      try {
+        venta = await api('ventas', {
+          metodo: 'POST',
+          json: {
+            tipo,
+            mesa: tipo === 'mesa' ? mesa : null,
+            direccion: tipo === 'domicilio' ? direccion.trim() : '',
+            items: carrito.map((l) => ({ id: l.id, qty: l.qty })),
+            total,
+            pago: metodo,
+            recibido: metodo === 'efectivo' ? n : total,
+            clave: claveVenta
+          }
+        });
+      } catch (e) {
+        enviando = false;
+        if (e.estado === 401) return;
+        /* 409: cambió un precio o se borró un producto. Se recarga el menú y el
+           cajero ve el total nuevo antes de volver a cobrar. */
+        if (e.estado === 409) {
+          try { await cargarCatalogo(); } catch (e2) { /* queda el aviso */ }
+          carrito = carrito.filter((l) => POR_ID.has(l.id));
+          renderProductos();
+          renderCarrito();
+        }
+        aviso = e.message;
+        renderPago();
+        return;
+      }
+      claveVenta = null;
       carrito = [];
       guardarBorrador();
       const sello = $('#sello');
@@ -763,20 +736,22 @@
     renderCategorias();
     renderCarrito();
     renderTipo();
-    /* Las fotos propias viven en IndexedDB: el menú se pinta cuando ya se leyeron. */
-    cargarImagenes().then(renderProductos);
-    escucharCambioImagenes(renderProductos);
-    /* Si en otra pestaña se crea, edita o elimina un producto, el menú y la orden se actualizan. */
-    escucharCambioCatalogo(() => {
+    renderProductos();
+    /* Si se crea, edita o elimina un producto (o cambia una foto), el menú y la orden se actualizan. */
+    escucharCambios(() => {
+      if (enviando) return;
       carrito = carrito.filter((l) => POR_ID.has(l.id));
       renderProductos();
       renderCarrito();
       if (cobrando) renderPago();
     });
-    const folioEl = $('#folio-nuevo');
-    if (folioEl) folioEl.textContent = '#' + estado.siguienteFolio;
-    const folioPago = $('#pago-folio');
-    if (folioPago) folioPago.textContent = '#' + estado.siguienteFolio;
+    /* Folio que tendrá el próximo ticket (con varias cajas puede adelantarse otra). */
+    api('ventas/siguiente-folio').then((r) => {
+      const folioEl = $('#folio-nuevo');
+      if (folioEl) folioEl.textContent = '#' + r.folio;
+      const folioPago = $('#pago-folio');
+      if (folioPago) folioPago.textContent = '#' + r.folio;
+    }).catch(() => { /* queda "#—" */ });
 
     const buscar = $('#buscar');
     if (buscar) {
@@ -942,21 +917,27 @@
 
   /* ---------- ticket ---------- */
 
-  function iniciarTicket() {
-    const estado = cargarEstado();
+  async function iniciarTicket() {
     const cont = document.getElementById('recibo');
     const folio = Number(new URLSearchParams(location.search).get('folio'));
-    const venta = estado.ventas.find((v) => v.folio === folio) || estado.ventas[estado.ventas.length - 1];
+    let venta = null;
+    try {
+      venta = await api(Number.isInteger(folio) && folio > 0 ? 'ventas/' + folio : 'ventas/ultima');
+    } catch (e) {
+      if (e.estado === 401) return;
+      if (e.estado !== 404) { avisoGlobal(e.message); return; }
+    }
     if (!venta) {
+      const buscado = Number.isInteger(folio) && folio > 0;
       cont.innerHTML = `
         <div class="vacio-pagina">
           <svg class="vacio-marca" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 8h28v46l-4.7-3-4.6 3-4.7-3-4.7 3-4.6-3L18 54V8Z"/>
             <path d="M25 20h14M25 27h14M25 34h9"/>
           </svg>
-          <h2>Todavía no hay tickets</h2>
-          <p>Cuando cobres una orden, el ticket aparece aquí listo para imprimir.</p>
-          <a class="btn" href="index.html">Ir a vender</a>
+          <h2>${buscado ? 'No existe el ticket #' + folio : 'Todavía no hay tickets'}</h2>
+          <p>${buscado ? 'Revisa el número en la lista de ventas.' : 'Cuando cobres una orden, el ticket aparece aquí listo para imprimir.'}</p>
+          <a class="btn" href="${buscado ? 'ventas.html' : 'index.html'}">${buscado ? 'Ver ventas' : 'Ir a vender'}</a>
         </div>`;
       return;
     }
@@ -1001,13 +982,32 @@
   /* ---------- ventas ---------- */
 
   function iniciarVentas() {
-    const estado = cargarEstado();
     let filtro = 'hoy';
+    let ventas = [];
+    let pedido = 0;
     const tbody = document.getElementById('filas');
     const botones = document.querySelectorAll('[data-filtro]');
 
+    /* Pide al servidor solo el rango del filtro; si se cambia de filtro a mitad
+       de camino, gana el último pedido. */
+    async function cargar() {
+      const numero = ++pedido;
+      botones.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === filtro)));
+      document.getElementById('tabla').setAttribute('aria-busy', 'true');
+      try {
+        const lista = await pedirVentas(filtro === 'hoy' ? inicioHoy() : filtro === '7d' ? inicioVentana7() : null);
+        if (numero !== pedido) return;
+        ventas = lista;
+        pintar();
+      } catch (e) {
+        if (numero === pedido && e.estado !== 401) avisoGlobal(e.message);
+      } finally {
+        if (numero === pedido) document.getElementById('tabla').removeAttribute('aria-busy');
+      }
+    }
+
     function pintar() {
-      const lista = filtrar(estado.ventas, filtro).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+      const lista = filtrar(ventas, filtro).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
       const r = resumen(lista);
       document.getElementById('kpi-tickets').textContent = r.tickets;
       document.getElementById('kpi-total').textContent = bs(r.total);
@@ -1043,30 +1043,22 @@
     }
 
     document.querySelectorAll('[data-filtro]').forEach((b) => {
-      b.addEventListener('click', () => { filtro = b.dataset.filtro; pintar(); });
+      b.addEventListener('click', () => { filtro = b.dataset.filtro; cargar(); });
     });
-    pintar();
-
-    const reiniciar = document.getElementById('reiniciar');
-    if (reiniciar) {
-      reiniciar.addEventListener('click', () => {
-        if (reiniciar.dataset.armado === '1') {
-          localStorage.removeItem(CLAVE);
-          localStorage.removeItem(BORRADOR);
-          location.reload();
-        } else {
-          reiniciar.dataset.armado = '1';
-          reiniciar.textContent = '¿Reiniciar datos demo?';
-        }
-      });
-    }
+    cargar();
+    iniciarReinicio();
   }
 
   /* ---------- reportes ---------- */
 
-  function iniciarReportes() {
-    const estado = cargarEstado();
-    const ventas = estado.ventas;
+  async function iniciarReportes() {
+    let ventas;
+    try {
+      ventas = await pedirVentas(inicioVentana7());
+    } catch (e) {
+      if (e.estado !== 401) avisoGlobal(e.message);
+      return;
+    }
     const hoy = ventas.filter((v) => esHoy(v.fecha));
     const siete = ventas.filter((v) => enVentana7(v.fecha));
     const rh = resumen(hoy);
@@ -1146,19 +1138,7 @@
         <em>${bs(x.total)}</em>
       </li>`).join('');
 
-    const reiniciar = document.getElementById('reiniciar');
-    if (reiniciar) {
-      reiniciar.addEventListener('click', () => {
-        if (reiniciar.dataset.armado === '1') {
-          localStorage.removeItem(CLAVE);
-          localStorage.removeItem(BORRADOR);
-          location.reload();
-        } else {
-          reiniciar.dataset.armado = '1';
-          reiniciar.textContent = '¿Reiniciar datos demo?';
-        }
-      });
-    }
+    iniciarReinicio();
   }
 
   /* ---------- productos: catálogo e imágenes ---------- */
@@ -1169,7 +1149,15 @@
     const contadorEl = document.getElementById('contador-fotos');
     const quitarTodas = document.getElementById('quitar-todas');
     const avisos = new Map();
+    const admin = esAdmin();
     let categoria = 'todo';
+
+    /* El cajero ve el menú, pero solo el administrador lo cambia. */
+    if (!admin) {
+      document.getElementById('nuevo-producto').hidden = true;
+      const sub = document.querySelector('.cabecera .subtitulo');
+      if (sub) sub.textContent = 'El menú que ve la caja. Solo el administrador puede crear productos, editarlos o cambiar sus fotos.';
+    }
 
     function pintarFiltros() {
       contFiltros.innerHTML = CATEGORIAS.map((c) =>
@@ -1188,20 +1176,20 @@
           </div>
           <div class="ficha-datos">
             <div class="ficha-cat-fila">
-              <span class="producto-cat">${CAT_NOMBRE.get(p.cat)}${p.propio ? ' · <b class="ficha-creado" title="Creado en esta caja">Propio</b>' : ''}</span>
-              ${p.propio ? `<button class="btn-texto btn-editar" type="button" data-editar="${p.id}" aria-label="Editar ${esc(p.nombre)}">Editar</button>` : ''}
+              <span class="producto-cat">${CAT_NOMBRE.get(p.cat)}${p.propio ? ' · <b class="ficha-creado" title="Creado por el administrador">Propio</b>' : ''}</span>
+              ${p.propio && admin ? `<button class="btn-texto btn-editar" type="button" data-editar="${p.id}" aria-label="Editar ${esc(p.nombre)}">Editar</button>` : ''}
             </div>
             <h2 class="ficha-nombre">${esc(p.nombre)}</h2>
             <p class="ficha-meta"><span class="mono">${bs(p.precio)}</span>${p.desc ? ' · ' + esc(p.desc) : ''}</p>
           </div>
-          <div class="ficha-acciones">
+          ${admin ? `<div class="ficha-acciones">
             <label class="btn btn-linea btn-subir">
               <input class="solo-lectores" type="file" accept="image/*" data-subir="${p.id}" aria-label="${propia ? 'Cambiar' : 'Subir'} la imagen de ${esc(p.nombre)}">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
               ${propia ? 'Cambiar' : 'Subir imagen'}
             </label>
             ${propia ? `<button class="btn-texto" type="button" data-quitar="${p.id}">Quitar foto</button>` : ''}
-          </div>
+          </div>` : ''}
           <p class="ficha-aviso" role="status" data-tipo="${aviso ? aviso.tipo : ''}">${aviso ? esc(aviso.texto) : ''}</p>
         </article>`;
     }
@@ -1214,7 +1202,7 @@
       contadorEl.textContent = PRODUCTOS.length + ' productos'
         + (creados ? ' · ' + creados + (creados === 1 ? ' creado aquí' : ' creados aquí') : '')
         + ' · ' + (propias ? propias + ' con foto propia' : 'todos con ilustración');
-      quitarTodas.hidden = propias === 0;
+      quitarTodas.hidden = !admin || propias === 0;
       quitarTodas.dataset.armado = '0';
       quitarTodas.textContent = 'Quitar todas las fotos';
     }
@@ -1266,7 +1254,7 @@
         await borrarImagen(id);
         avisar(id, 'ok', 'Vuelve a usar la ilustración.');
       } catch (e) {
-        avisar(id, 'error', 'No se pudo quitar la foto.');
+        avisar(id, 'error', e && e.message ? e.message : 'No se pudo quitar la foto.');
       }
       pintar();
     });
@@ -1274,7 +1262,7 @@
     /* Arrastrar y soltar una imagen sobre la foto de un producto. */
     cont.addEventListener('dragover', (ev) => {
       const zona = ev.target.closest('[data-soltar]');
-      if (!zona || !ev.dataTransfer || ![...ev.dataTransfer.types].includes('Files')) return;
+      if (!admin || !zona || !ev.dataTransfer || ![...ev.dataTransfer.types].includes('Files')) return;
       ev.preventDefault();
       ev.dataTransfer.dropEffect = 'copy';
       zona.classList.add('soltando');
@@ -1285,7 +1273,7 @@
     });
     cont.addEventListener('drop', (ev) => {
       const zona = ev.target.closest('[data-soltar]');
-      if (!zona) return;
+      if (!admin || !zona) return;
       ev.preventDefault();
       zona.classList.remove('soltando');
       const archivo = ev.dataTransfer && ev.dataTransfer.files[0];
@@ -1312,7 +1300,7 @@
       try {
         await borrarTodasLasImagenes();
       } catch (e) {
-        /* se vuelve a pintar con lo que haya */
+        avisoGlobal(e.message);
       }
       pintar();
     });
@@ -1402,7 +1390,7 @@
         validarProducto(datos, editando || undefined);
         /* La foto se procesa antes de guardar: si no sirve, no se crea nada. */
         const blob = archivo ? await prepararImagen(archivo) : null;
-        const p = editando ? editarProducto(editando, datos) : crearProducto(datos);
+        const p = editando ? await editarProducto(editando, datos) : await crearProducto(datos);
         let tipo = 'ok';
         let texto = editando ? 'Cambios guardados.' : 'Producto creado: ya aparece en Vender.';
         if (blob) {
@@ -1430,8 +1418,16 @@
         eliminarBtn.textContent = '¿Seguro? Toca otra vez para eliminar';
         return;
       }
-      eliminarProducto(p.id);
-      try { await borrarImagen(p.id); } catch (e) { /* sin foto que borrar */ }
+      eliminarBtn.disabled = true;
+      try {
+        /* El servidor borra también su foto. */
+        await eliminarProducto(p.id);
+      } catch (e) {
+        mostrarError(e && e.message ? e.message : 'No se pudo eliminar el producto.');
+        return;
+      } finally {
+        eliminarBtn.disabled = false;
+      }
       dialogo.close();
       pintar();
       contadorEl.textContent = '“' + p.nombre + '” se eliminó. Las ventas anteriores lo conservan. ' + contadorEl.textContent;
@@ -1439,19 +1435,72 @@
     });
 
     pintarFiltros();
-    cargarImagenes().then(pintar);
-    escucharCambioImagenes(pintar);
-    escucharCambioCatalogo(() => {
+    pintar();
+    escucharCambios(() => {
       if (editando && !POR_ID.has(editando) && dialogo.open) dialogo.close();
       pintar();
     });
   }
 
+  /* ---------- ingreso ---------- */
+
+  /* Solo se vuelve a páginas propias del sistema (evita redirecciones a otros sitios). */
+  function destinoTrasIngreso() {
+    const volver = new URLSearchParams(location.search).get('volver') || '';
+    return /^(index|ventas|reportes|productos|ticket)\.html(\?folio=\d{1,10})?$/.test(volver) ? volver : 'index.html';
+  }
+
+  function iniciarLogin() {
+    const form = document.getElementById('form-login');
+    const error = document.getElementById('login-error');
+    const boton = document.getElementById('login-entrar');
+
+    /* Si ya hay sesión abierta, entra directo. */
+    api('auth/sesion', { sinRedirigir: true })
+      .then(() => location.replace(destinoTrasIngreso()))
+      .catch(() => { /* hay que ingresar */ });
+
+    form.addEventListener('input', () => { error.hidden = true; });
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const usuario = form.elements.usuario.value.trim();
+      const clave = form.elements.clave.value;
+      if (!usuario || !clave) {
+        error.textContent = 'Ingresa tu usuario y contraseña.';
+        error.hidden = false;
+        (usuario ? form.elements.clave : form.elements.usuario).focus();
+        return;
+      }
+      boton.disabled = true;
+      boton.textContent = 'Ingresando…';
+      try {
+        await api('auth/ingresar', { metodo: 'POST', json: { usuario, clave }, sinRedirigir: true });
+        location.replace(destinoTrasIngreso());
+      } catch (e) {
+        error.textContent = e.message;
+        error.hidden = false;
+        form.elements.clave.value = '';
+        form.elements.clave.focus();
+        boton.disabled = false;
+        boton.textContent = 'Ingresar';
+      }
+    });
+    form.elements.usuario.focus();
+  }
+
   /* ---------- arranque ---------- */
 
-  document.addEventListener('DOMContentLoaded', () => {
-    iniciarReloj();
+  document.addEventListener('DOMContentLoaded', async () => {
     const pagina = document.body.dataset.page;
+    if (pagina === 'login') { iniciarLogin(); return; }
+    iniciarReloj();
+    try {
+      await cargarSesion();
+      if (pagina === 'pos' || pagina === 'productos') await cargarCatalogo();
+    } catch (e) {
+      if (e.estado !== 401) avisoGlobal('No se pudo cargar el sistema: ' + e.message);
+      return;
+    }
     if (pagina === 'pos') iniciarPOS();
     else if (pagina === 'ticket') iniciarTicket();
     else if (pagina === 'ventas') iniciarVentas();

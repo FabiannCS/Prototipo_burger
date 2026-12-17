@@ -1,0 +1,35 @@
+# Desarrollo local: base + API, que también sirve el frontend en http://localhost:3000
+# Uso: docker compose up --build
+name: stopburger-dev
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: stopburger
+      POSTGRES_PASSWORD: stopburger
+      POSTGRES_DB: stopburger
+    volumes:
+      - db_datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stopburger"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://stopburger:stopburger@db:5432/stopburger
+      SERVIR_ESTATICOS: "true"
+      CARPETA_ESTATICOS: /sitio
+    volumes:
+      - ./:/sitio:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_datos:
